@@ -459,6 +459,12 @@ TASK: Modify the workout_plan section for next week based on the directive above
         restDayAdded: adjustment.restDayAdded,
         streak,
         avgSleep,
+        modelVersions: {
+          injury: injury.model_version ?? null,
+          trajectory: trajectory?.model_version ?? null,
+          rl: decision.model_version ?? null,
+        },
+        overallInjuryRisk: injury.overall_risk ?? null,
         usedFallback: {
           injury: injuryResult.fromFallback,
           trajectory: sessions.length === 0 ? null : trajectoryFromFallback,

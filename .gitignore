@@ -147,3 +147,6 @@ vite.config.ts.timestamp-*
 
 # Local archives and backups (never commit)
 *.zip
+
+# Local copies of the model datasets (~1.3 GB)
+datasets used/
