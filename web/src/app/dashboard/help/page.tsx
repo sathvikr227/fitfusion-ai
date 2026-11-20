@@ -295,7 +295,7 @@ export default function HelpPage() {
   const inactiveCard = "bg-slate-100 text-slate-700 dark:text-slate-300 hover:bg-slate-200";
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 text-slate-900 dark:text-white md:px-0">
+    <main className="text-slate-900 dark:text-white">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/85 p-6 shadow-sm backdrop-blur-xl md:p-8">
           <div className="mb-4 flex flex-wrap items-center gap-3">

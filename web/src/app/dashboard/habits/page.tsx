@@ -68,13 +68,13 @@ function computeStreak(logs: HabitLog[], habitId: string): number {
   const today = todayStr()
   const yesterday = new Date()
   yesterday.setDate(yesterday.getDate() - 1)
-  const yesterdayStr = yesterday.toISOString().split("T")[0]
+  const yesterdayStr = localDateStr(yesterday)
 
   if (!doneDates.has(today) && !doneDates.has(yesterdayStr)) return 0
 
   // start from today going backward
   while (true) {
-    const ds = d.toISOString().split("T")[0]
+    const ds = localDateStr(d)
     if (doneDates.has(ds)) {
       streak++
       d.setDate(d.getDate() - 1)
@@ -216,14 +216,14 @@ export default function HabitsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 px-4 py-8 sm:px-8">
+    <div className="">
       <div className="mx-auto max-w-3xl space-y-6">
 
         {/* Header */}

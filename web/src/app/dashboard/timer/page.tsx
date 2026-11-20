@@ -616,7 +616,7 @@ export default function TimerPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 md:p-8">
+    <div className="">
       <div className="max-w-2xl mx-auto">
         {/* Header */}
         <div className="mb-8">

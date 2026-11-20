@@ -1,5 +1,6 @@
 "use client"
 
+import { mealsForDate } from "../../../lib/diet-plan"
 import { useEffect, useState, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { supabase } from "../../../lib/supabase/client"
@@ -135,7 +136,7 @@ export default function TodayPage() {
         const workoutDays: PlanDay[] = plan?.workout_plan ?? []
         const dayIndex = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1
         setTodayWorkout(workoutDays[dayIndex] ?? null)
-        const planMeals: PlanMeal[] = plan?.diet_plan?.meals ?? []
+        const planMeals = mealsForDate(plan, today) as PlanMeal[]
         setMeals(planMeals)
       }
 
@@ -345,7 +346,7 @@ export default function TodayPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 md:p-8">
+      <div className="">
         <div className="mx-auto max-w-2xl space-y-4 animate-pulse">
           <div className="h-24 rounded-3xl bg-slate-200 dark:bg-slate-700" />
           <div className="h-48 rounded-3xl bg-slate-200 dark:bg-slate-700" />
@@ -357,7 +358,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 md:px-8 md:py-8">
+    <div className="">
       <div className="mx-auto max-w-2xl space-y-5">
 
         {/* Header */}

@@ -1,5 +1,6 @@
 "use client"
 
+import { localDateStr } from "../../../lib/dates"
 import { useEffect, useState } from "react"
 import { Moon, Zap, Loader2 } from "lucide-react"
 import { supabase } from "../../../lib/supabase/client"
@@ -47,7 +48,7 @@ export default function SleepTab() {
   const [error, setError] = useState<string | null>(null)
   const [status, setStatus] = useState<string | null>(null)
 
-  const today = new Date().toISOString().split("T")[0]
+  const today = localDateStr()
   const [date, setDate] = useState(today)
   const [sleepHours, setSleepHours] = useState("7")
   const [quality, setQuality] = useState("Good")

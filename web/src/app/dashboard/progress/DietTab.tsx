@@ -1,5 +1,6 @@
 "use client"
 
+import { mealsForDate } from "../../../lib/diet-plan"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { supabase, authHeaders } from "../../../lib/supabase/client"
@@ -167,7 +168,7 @@ function normalizeAssignedDiet(raw: unknown): AssignedMeal[] {
 
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw
-    const meals = parsed?.diet_plan?.meals ?? parsed?.meals ?? []
+    const meals = parsed?.diet_plan ? mealsForDate(parsed) : parsed?.meals ?? []
     if (!Array.isArray(meals)) return []
 
     return meals.map((meal: any, index: number) => ({

@@ -1,5 +1,6 @@
 "use client"
 
+import { mealsForDate } from "../../../lib/diet-plan"
 import { useEffect, useMemo, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { supabase } from "../../../lib/supabase/client"
@@ -448,12 +449,12 @@ export default function HomeDashboard() {
 
   const planSummary = useMemo(() => {
     if (!latestPlan) return null
-    const meals = latestPlan.diet_plan?.meals ?? []
+    const meals = mealsForDate(latestPlan) as PlanMeal[]
     const workoutDays = latestPlan.workout_plan ?? []
     const activeWorkoutDays = workoutDays.filter((d) => !isRestDay(d))
     const dailyCalories =
-      latestPlan.diet_plan?.daily_total_calories ??
-      meals.reduce((s, m) => s + safeNum(m.total_calories), 0)
+      meals.reduce((s, m) => s + safeNum(m.total_calories), 0) ||
+      latestPlan.diet_plan?.daily_total_calories || 0
     const totalBurn = workoutDays.reduce((s, d) => s + safeNum(d.estimated_calories_burned), 0)
 
     return {
@@ -472,7 +473,7 @@ export default function HomeDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 md:px-8 md:py-10">
+      <div className="">
         <div className="mx-auto max-w-7xl space-y-6 animate-pulse">
           {/* Header skeleton */}
           <div className="flex justify-between items-end">
@@ -529,7 +530,7 @@ export default function HomeDashboard() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-white">
+    <div className="text-slate-900 dark:text-white">
       <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 md:px-8 md:py-10">
 
         {/* ── Welcome header ── */}

@@ -249,7 +249,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-cyan-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-10">
+      <div className="">
         <div className="mx-auto max-w-6xl space-y-6">
           <div className="h-28 rounded-3xl bg-white dark:bg-slate-800 shadow-sm animate-pulse" />
           <div className="grid gap-6 lg:grid-cols-3">
@@ -262,7 +262,7 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-cyan-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-10 text-slate-900 dark:text-white">
+    <div className="text-slate-900 dark:text-white">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 p-6 shadow-xl backdrop-blur">
           <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
@@ -658,9 +658,9 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 
 function StatCard({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 px-4 py-4">
+    <div className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 px-4 py-4">
       <p className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</p>
-      <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-white">{value}</p>
+      <p className="mt-1 truncate text-lg font-semibold text-slate-900 dark:text-white" title={value}>{value}</p>
     </div>
   )
 }

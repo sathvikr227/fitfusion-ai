@@ -43,7 +43,7 @@ export default function ProgressPage() {
   }, [])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 md:px-10 md:py-10 text-slate-900 dark:text-white">
+    <div className="text-slate-900 dark:text-white">
 
       {/* MAIN CONTAINER */}
       <div className="max-w-7xl mx-auto space-y-8">
@@ -82,7 +82,7 @@ export default function ProgressPage() {
 
                 <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-5 py-3 shadow-sm">
                   <p className="text-xs text-slate-400 uppercase">Today</p>
-                  <p className="text-lg font-semibold">{todayActive ? "Active ✅" : "Rest"}</p>
+                  <p className="text-lg font-semibold">{todayActive ? "Logged ✅" : "Not logged"}</p>
                 </div>
               </>
             )}

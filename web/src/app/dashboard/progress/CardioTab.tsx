@@ -80,7 +80,7 @@ function getLast7Days() {
   for (let i = 6; i >= 0; i--) {
     const d = new Date()
     d.setDate(d.getDate() - i)
-    days.push(d.toISOString().split("T")[0])
+    days.push(localDateStr(d))
   }
   return days
 }
@@ -93,7 +93,7 @@ function dayLabel(dateStr: string) {
 function startOfWeek() {
   const d = new Date()
   d.setDate(d.getDate() - d.getDay())
-  return d.toISOString().split("T")[0]
+  return localDateStr(d)
 }
 
 export default function CardioTab() {

@@ -177,7 +177,8 @@ export default function AchievementsPage() {
   const earnedCount = Object.keys(earnedMap).length
   const totalCount = ACHIEVEMENTS.length
   const xp = earnedCount * XP_PER_ACHIEVEMENT
-  const level = Math.floor(xp / XP_PER_LEVEL)
+  // Level 1 at 0 XP, so 1,200 XP reads as Level 3 (not "Level 2").
+  const level = Math.floor(xp / XP_PER_LEVEL) + 1
   const xpIntoLevel = xp % XP_PER_LEVEL
   const xpPct = Math.round((xpIntoLevel / XP_PER_LEVEL) * 100)
 
@@ -194,14 +195,14 @@ export default function AchievementsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 px-4 py-8 sm:px-8">
+    <div className="">
       <div className="mx-auto max-w-4xl space-y-6">
 
         {/* Header */}

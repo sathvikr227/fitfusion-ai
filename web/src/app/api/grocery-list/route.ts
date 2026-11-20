@@ -1,3 +1,4 @@
+import { dietDays } from "../../../lib/diet-plan"
 import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
@@ -70,15 +71,21 @@ export async function POST(req: Request) {
       )
     }
 
-    const prompt = `You are a nutritionist. Based on the following diet plan, generate a smart weekly grocery list.
+    // One line per meal per day: compact, and covers a weekly menu where every
+    // day differs (older plans repeat one day, which dietDays expands to 7).
+    const week = dietDays({ diet_plan: dietPlan })
+      .map((d) => `${d.day}: ${d.meals.map((m) => `${m.name} = ${(m.items ?? []).map((i) => i.food).join(" + ") || "-"}`).join("; ")}`)
+      .join("\n")
 
-Diet Plan:
-${JSON.stringify(dietPlan, null, 2)}
+    const prompt = `You are a nutritionist. Based on the following 7-day meal plan, generate a smart weekly grocery list.
+
+Meal plan (Monday to Sunday):
+${week}
 
 Rules:
 - Organize items by category: Proteins, Vegetables, Fruits, Grains & Carbs, Dairy & Eggs, Nuts & Seeds, Pantry & Condiments
 - Consolidate duplicate ingredients that appear across meals
-- Estimate weekly quantities (7 days worth)
+- Estimate weekly quantities for exactly the meals listed (recipes: infer their main ingredients)
 - Be specific and practical with quantities (e.g. "500g", "1 dozen", "2 cups", "1 bottle")
 - Only include categories that have items
 
@@ -99,7 +106,7 @@ Return ONLY a valid JSON object with this exact structure, no extra text:
       (await groqJson(groq, {
         messages: [{ role: "user", content: prompt }],
         temperature: 0.3,
-        maxTokens: 2500,
+        maxTokens: 4000,
       })) || "{}"
 
     let result: { groceries?: unknown[] }
