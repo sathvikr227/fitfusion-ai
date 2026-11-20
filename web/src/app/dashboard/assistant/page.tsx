@@ -294,7 +294,7 @@ export default function AssistantPage() {
                 Personal AI Coach
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Your data-driven fitness companion
+                Answers from your own plans and logs (RAG + LLM)
               </p>
             </div>
           </div>

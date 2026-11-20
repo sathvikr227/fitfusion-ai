@@ -10,9 +10,10 @@
 // The activity factor already includes planned exercise, so logged workouts are
 // not added on top.
 
-export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack"
+export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack" | "side"
 
-export type MealTarget = { slot: MealSlot; label: string; kcal_target: number; min_protein_g: number }
+/** role "side" = a side dish served with the main of the same label. */
+export type MealTarget = { slot: MealSlot; label: string; kcal_target: number; min_protein_g: number; role?: "main" | "side" }
 
 export type CalorieTargets = {
   bmr: number
@@ -78,7 +79,10 @@ export function clampMealsPerDay(value: unknown): number {
 }
 
 // Protein floors (g per meal) for a muscle-gain goal; other goals have none.
-const MUSCLE_GAIN_PROTEIN: Record<MealSlot, number> = { breakfast: 15, lunch: 25, dinner: 25, snack: 0 }
+const MUSCLE_GAIN_PROTEIN: Record<MealSlot, number> = { breakfast: 15, lunch: 25, dinner: 25, snack: 0, side: 0 }
+
+// Lunch and dinner are a main plus a side (biryani + raita, pasta + salad).
+const SIDE_SHARE = 0.25
 
 // Never plan below these daily intakes without clinical supervision.
 const DAILY_FLOOR = { male: 1500, female: 1200, unknown: 1350 }
@@ -113,6 +117,8 @@ export function calorieTargets(input: {
   activityLevel: unknown
   goal: unknown
   mealsPerDay?: number
+  /** Split lunch and dinner into a main and a side dish. */
+  withSides?: boolean
 }): CalorieTargets | null {
   const { age, heightCm, weightKg } = input
   if (!age || !heightCm || !weightKg) return null
@@ -128,13 +134,19 @@ export function calorieTargets(input: {
 
   const muscleGain = goalAdjustment > 0
   const layout = MEAL_LAYOUTS[clampMealsPerDay(input.mealsPerDay ?? 4)]
-  const meals = layout.map(({ slot, label, share }) => ({
-    slot,
-    label,
-    kcal_target: Math.round(daily * share),
+  const meals: MealTarget[] = layout.flatMap(({ slot, label, share }): MealTarget[] => {
+    const kcal = Math.round(daily * share)
     // Protein floors are per meal; with only three meals each carries more.
-    min_protein_g: muscleGain ? Math.round(MUSCLE_GAIN_PROTEIN[slot] * (layout.length === 3 ? 1.2 : 1)) : 0,
-  }))
+    const protein = muscleGain ? Math.round(MUSCLE_GAIN_PROTEIN[slot] * (layout.length === 3 ? 1.2 : 1)) : 0
+    if (!input.withSides || (slot !== "lunch" && slot !== "dinner")) {
+      return [{ slot, label, kcal_target: kcal, min_protein_g: protein, role: "main" as const }]
+    }
+    const side = Math.round(kcal * SIDE_SHARE)
+    return [
+      { slot, label, kcal_target: kcal - side, min_protein_g: protein, role: "main" as const },
+      { slot: "side" as const, label, kcal_target: side, min_protein_g: 0, role: "side" as const },
+    ]
+  })
 
   return {
     bmr: Math.round(bmr),

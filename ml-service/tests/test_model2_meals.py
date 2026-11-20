@@ -168,3 +168,43 @@ def test_unverifiable_restriction_still_returns_nothing():
 def test_invalid_history_is_rejected(bad):
     response = client.post("/recommend", json={**DAY, "liked_recipe_ids": bad}, headers=AUTH)
     assert response.status_code == 422
+
+
+# ── catalog-v2: cuisine preference, side dishes, macros ──────────────────────
+
+def test_cuisine_preference_puts_indian_first_without_breaking_restrictions():
+    if "cuisine" not in catalog():
+        pytest.skip("catalog predates catalog-v2")
+    out = post(cuisine="indian", dietary_restrictions=["vegetarian"], per_meal=5)
+    lunch = next(m for m in out["meals"] if m["slot"] == "lunch")
+    assert lunch["recipes"], "no lunch recipes"
+    assert all(r["cuisine"] == "indian" for r in lunch["recipes"])
+    vegetarian = set(catalog().loc[catalog()["is_vegetarian"], "recipe_id"])
+    for meal in out["meals"]:
+        assert all(r["recipe_id"] in vegetarian for r in meal["recipes"])
+
+
+def test_no_cuisine_keeps_the_original_ranking():
+    plain = post()
+    any_ = post(cuisine="any")
+    assert [r["recipe_id"] for m in plain["meals"] for r in m["recipes"]] == [
+        r["recipe_id"] for m in any_["meals"] for r in m["recipes"]
+    ]
+
+
+def test_side_slot_returns_side_dishes_with_macros_and_ingredients():
+    if "course_side_dishes" not in catalog():
+        pytest.skip("catalog predates catalog-v2")
+    out = post(meals=[{"slot": "lunch", "kcal_target": 600}, {"slot": "side", "kcal_target": 200}])
+    side = out["meals"][1]["recipes"]
+    assert side, "no side dishes"
+    sides = catalog().set_index("recipe_id")
+    for r in side:
+        row = sides.loc[r["recipe_id"]]
+        assert row["course_side_dishes"] or row["course_salads"] or row["course_soups_stews"]
+        assert r["carbs_g"] is not None and r["fat_g"] is not None and r["ingredients"]
+        # 4P + 4C + 9F stays near the recipe's kcal (Food.com %DV -> grams)
+        est = 4 * r["protein_g"] + 4 * r["carbs_g"] + 9 * r["fat_g"]
+        assert abs(est - r["kcal"]) <= max(60, 0.35 * r["kcal"])
+    # sides never repeat the main's recipes
+    assert not {r["recipe_id"] for r in side} & {r["recipe_id"] for r in out["meals"][0]["recipes"]}

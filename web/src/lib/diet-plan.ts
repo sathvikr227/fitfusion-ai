@@ -11,8 +11,32 @@ export type DietItem = {
   food: string
   calories: number | null
   protein?: number | null
+  carbs?: number | null
+  fat?: number | null
+  sugar?: number | null
+  sodium_mg?: number | null
+  ingredients?: string[]
+  cuisine?: string | null
+  /** "side" for a side dish served with the main. */
+  role?: "main" | "side"
   recipe_id?: number
   minutes?: number | null
+}
+
+export type Macros = { protein: number; carbs: number; fat: number; known: boolean }
+
+/** Protein/carbs/fat grams for a list of meals; `known` is false when any item lacks carbs/fat. */
+export function macrosOf(meals: DietMeal[] | null | undefined): Macros {
+  let protein = 0, carbs = 0, fat = 0, known = true
+  for (const m of meals ?? []) {
+    for (const i of m.items ?? []) {
+      protein += num(i.protein)
+      if (i.carbs == null || i.fat == null) known = false
+      carbs += num(i.carbs)
+      fat += num(i.fat)
+    }
+  }
+  return { protein: Math.round(protein), carbs: Math.round(carbs), fat: Math.round(fat), known }
 }
 
 export type DietMeal = {

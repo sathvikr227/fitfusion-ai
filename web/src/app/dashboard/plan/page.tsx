@@ -44,7 +44,7 @@ type StructuredPlan = {
     daily_total_calories?: number | null
   }
   workout_plan?: WorkoutDay[]
-  meta?: { preferences?: { meals_per_day?: number; exercises_per_session?: number | null }; exercises_per_session?: number }
+  meta?: { preferences?: { meals_per_day?: number; exercises_per_session?: number | null; cuisine?: string }; exercises_per_session?: number }
 }
 
 type PlanHistoryItem = {
@@ -189,6 +189,7 @@ export default function PlanPage() {
   // Plan size for the next regenerate; seeded from the current plan.
   const [mealsPerDay, setMealsPerDay] = useState(4)
   const [exerciseChoice, setExerciseChoice] = useState<string>("auto")
+  const [cuisine, setCuisine] = useState<string>("any")
 
   // Workout execution tracking
   const [executionMap, setExecutionMap] = useState<Record<string, ExecutionRecord>>({})
@@ -228,6 +229,7 @@ export default function PlanPage() {
     if (perDay >= 3 && perDay <= 6) setMealsPerDay(perDay)
     const ex = prefs?.exercises_per_session
     setExerciseChoice(typeof ex === "number" && ex >= 3 && ex <= 10 ? String(ex) : "auto")
+    setCuisine(typeof prefs?.cuisine === "string" ? prefs.cuisine : "any")
   }, [plan, dietMeals.length])
 
   const totalWorkoutBurn = useMemo(() => {
@@ -384,7 +386,9 @@ export default function PlanPage() {
     const days = dietDays(plan).map((d) => ({ ...d, meals: d.meals.map((m) => ({ ...m })) }))
     const meal = days[dayIndex].meals.find((m) => m.name === mealName)
     if (!meal) return
-    const currentId = meal.items?.[0]?.recipe_id
+    // Swap replaces the main dish only; a side dish stays.
+    const mainAt = Math.max(0, (meal.items ?? []).findIndex((i) => i.role !== "side"))
+    const currentId = meal.items?.[mainAt]?.recipe_id
     const onMenu = new Set(days.flatMap((d) => d.meals.filter((m) => m.name === mealName).map((m) => m.items?.[0]?.recipe_id)))
     const start = Math.max(0, options.findIndex((o) => o.recipe_id === currentId))
     // Prefer a different kind of dish (not waffles -> waffles) that is not on
@@ -396,8 +400,8 @@ export default function PlanPage() {
     const next =
       rotated.find((o) => fresh(o) && different(o)) ?? rotated.find(fresh) ?? rotated.find(different) ?? rotated[0]
     if (!next) return
-    meal.items = [{ ...next, calories: next.calories ?? 0 }]
-    meal.total_calories = Number(next.calories) || 0
+    meal.items = (meal.items ?? []).map((item, i) => (i === mainAt ? { ...next, calories: next.calories ?? 0 } : item))
+    meal.total_calories = meal.items.reduce((s, i) => s + (Number(i.calories) || 0), 0)
     for (const d of days) d.daily_total_calories = dayTotal(d.meals)
 
     const updated = {
@@ -428,6 +432,7 @@ export default function PlanPage() {
   const sizeBody = () => ({
     mealsPerDay,
     exercisesPerSession: exerciseChoice === "auto" ? null : Number(exerciseChoice),
+    cuisine,
   })
 
   useEffect(() => {
@@ -868,7 +873,7 @@ export default function PlanPage() {
               </div>
 
               <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-700/40">
-                <span className="font-medium text-slate-700 dark:text-slate-200">Plan size for Regenerate:</span>
+                <span className="font-medium text-slate-700 dark:text-slate-200">Preferences for Regenerate:</span>
                 <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                   Meals / day
                   <select
@@ -891,6 +896,21 @@ export default function PlanPage() {
                     <option value="auto">Auto (from workout time)</option>
                     {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                       <option key={n} value={String(n)}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  Cuisine
+                  <select
+                    value={cuisine}
+                    onChange={(e) => setCuisine(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
+                  >
+                    {[
+                      ["any", "Any"], ["indian", "Indian"], ["chinese", "Chinese"], ["thai", "Thai"], ["japanese", "Japanese"],
+                      ["middle_eastern", "Middle Eastern"], ["greek", "Greek"], ["italian", "Italian"], ["mexican", "Mexican"], ["american", "American"],
+                    ].map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
                     ))}
                   </select>
                 </label>
@@ -1032,7 +1052,8 @@ export default function PlanPage() {
                         className="rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-4"
                       >
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                          Version {history.length - index}
+                          {/* Only the 8 newest are loaded, so absolute version numbers were wrong. */}
+                          {index === 0 ? "Current plan" : `${index} version${index > 1 ? "s" : ""} ago`}
                         </p>
                         <p className="text-xs text-slate-400">
                           {formatDateTime(item.created_at)}

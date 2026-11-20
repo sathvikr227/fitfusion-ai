@@ -3,7 +3,7 @@ import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 
 import { recommend, recommendExercises } from "../../../lib/ml-service"
-import type { ExerciseFocus, ExerciseResponse, MealSlot, RecommendResponse } from "../../../lib/ml-service"
+import type { ExerciseFocus, ExerciseResponse, RecommendResponse } from "../../../lib/ml-service"
 import { dietaryRestrictionsFromProfile, injuryListFromProfile } from "../../../lib/ml-service/profile"
 import { likedRecipeIds } from "../../../lib/ml-service/meal-history"
 import {
@@ -493,6 +493,8 @@ function normalizeMeal(meal: any, index: number) {
       food: String(item?.food ?? item?.name ?? "Food item"),
       calories: numOrNull(item?.calories),
       protein: numOrNull(item?.protein),
+      carbs: numOrNull(item?.carbs),
+      fat: numOrNull(item?.fat),
     }))
 
     return {
@@ -640,13 +642,6 @@ function enforceWeeklyStructure(plan: any, restDays: number, intensity: "low" | 
   }
 }
 
-const SLOT_LABEL: Record<MealSlot, string> = {
-  breakfast: "Breakfast",
-  lunch: "Lunch",
-  dinner: "Dinner",
-  snack: "Snack",
-}
-
 function hasRecipes(rec: RecommendResponse | null): boolean {
   return Boolean(rec && rec.meals.some((m) => m.recipes.length > 0))
 }
@@ -690,25 +685,15 @@ function buildMealSeed(targets: CalorieTargets | null, rec: RecommendResponse | 
   const lines = [
     "DAILY CALORIE TARGET (Mifflin-St Jeor BMR x activity factor, adjusted for goal)",
     `- Target: ${targets.daily} kcal/day (BMR ${targets.bmr}, maintenance ${targets.tdee}).`,
-    `- Per meal: ${targets.meals.map((m) => `${SLOT_LABEL[m.slot]} ~${m.kcal_target} kcal`).join(", ")}.`,
+    `- Per meal: ${targets.meals.map((m) => `${m.label}${m.role === "side" ? " side" : ""} ~${m.kcal_target} kcal`).join(", ")}.`,
   ]
 
   if (rec && hasRecipes(rec)) {
     lines.push(
       "",
-      "MEAL OPTIONS — real recipes with nutrition per serving, already filtered for this user's dietary restrictions:"
-    )
-    for (const meal of rec.meals) {
-      if (meal.recipes.length === 0) continue
-      lines.push(`${SLOT_LABEL[meal.slot]}:`)
-      for (const r of meal.recipes) {
-        lines.push(`  - "${recipeTitle(r.name)}" — ${Math.round(r.kcal)} kcal, ${r.protein_g} g protein`)
-      }
-    }
-    lines.push(
-      "",
       "DIET PLAN RULES:",
-      '- The weekly menu is built from these recipes automatically. Return "diet_plan": {"meals": []} and spend your effort on the workout plan.'
+      "- The weekly menu is built automatically from FitFusion's meal recommender (real recipes, already filtered for this " +
+        'user\'s dietary restrictions). Return "diet_plan": {"meals": []} and spend your effort on the workout plan.'
     )
   } else if (rec?.unsupported_restrictions.length) {
     lines.push(
@@ -724,22 +709,38 @@ function buildMealSeed(targets: CalorieTargets | null, rec: RecommendResponse | 
  * Diet instructions when the LLM writes the meals itself (no recipe options):
  * a different menu for each of the 7 days, with the user's meal count.
  */
-function buildWrittenDietRules(targets: CalorieTargets | null, mealsPerDay: number): string {
-  const labels = targets?.meals.map((m) => m.label) ?? ["Breakfast", "Lunch", "Dinner", "Snack", "Snack 2", "Snack 3"].slice(0, mealsPerDay)
+function buildWrittenDietRules(targets: CalorieTargets | null, mealsPerDay: number, cuisine: string | null): string {
+  const labels = targets
+    ? Array.from(new Set(targets.meals.map((m) => m.label)))
+    : ["Breakfast", "Lunch", "Dinner", "Snack", "Snack 2", "Snack 3"].slice(0, mealsPerDay)
   return [
     "WEEKLY DIET RULES:",
     '- diet_plan.days must have 7 entries, Monday to Sunday, each {"day": "Monday", "meals": [...]}.',
     `- Every day has exactly ${labels.length} meals named: ${labels.map((l) => `"${l}"`).join(", ")}, in that order.`,
-    '- Each meal has 2-4 food items with realistic portions in the name (e.g. "2 boiled eggs", "1 cup cooked oats"); calories and protein per item.',
+    '- Each meal has 2-4 food items with realistic portions in the name (e.g. "2 boiled eggs", "1 cup cooked oats"); for every item give calories, protein, carbs and fat (grams).',
+    ...(cuisine ? [`- Cuisine preference: ${cuisine.replace(/_/g, " ")}. Most meals should be ${cuisine.replace(/_/g, " ")} dishes.`] : []),
     "- Vary the menu: no main dish appears on more than 2 days of the week.",
     targets
-      ? `- Each day totals about ${targets.daily} kcal (per meal: ${targets.meals.map((m) => `${m.label} ~${m.kcal_target}`).join(", ")}).`
+      ? `- Each day totals about ${targets.daily} kcal.`
       : "- Keep each day's calories appropriate for the goal.",
     "- Also return diet_plan.meals = Monday's meals.",
   ].join("\n")
 }
 
-type RecipeOption = { food: string; calories: number; protein: number; recipe_id: number; minutes: number | null }
+type RecipeOption = {
+  food: string
+  calories: number
+  protein: number
+  carbs: number | null
+  fat: number | null
+  sugar: number | null
+  sodium_mg: number | null
+  ingredients: string[]
+  cuisine: string | null
+  role: "main" | "side"
+  recipe_id: number
+  minutes: number | null
+}
 
 /**
  * A different recipe for every meal on every day of the week. Each meal slot
@@ -750,11 +751,19 @@ type RecipeOption = { food: string; calories: number; protein: number; recipe_id
 function buildRecipeWeek(rec: RecommendResponse, targets: CalorieTargets) {
   const slots = targets.meals.map((t, i) => ({
     label: t.label,
+    role: t.role ?? "main",
     options: (rec.meals[i]?.recipes ?? []).map(
       (r): RecipeOption => ({
         food: recipeTitle(r.name),
         calories: Math.round(r.kcal),
         protein: r.protein_g,
+        carbs: r.carbs_g ?? null,
+        fat: r.fat_g ?? null,
+        sugar: r.sugar_g ?? null,
+        sodium_mg: r.sodium_mg ?? null,
+        ingredients: r.ingredients ?? [],
+        cuisine: r.cuisine ?? null,
+        role: t.role ?? "main",
         recipe_id: r.recipe_id,
         minutes: r.minutes ?? null,
       })
@@ -762,12 +771,25 @@ function buildRecipeWeek(rec: RecommendResponse, targets: CalorieTargets) {
   }))
   const menu = buildWeeklyMenu(slots.map((s, i) => ({ label: s.label, kcalTarget: targets.meals[i].kcal_target, options: s.options })))
   const days: DietDay[] = WEEKDAYS.map((day, d) => {
-    const meals = menu[d] as DietMeal[]
+    // A main and its side arrive as two consecutive meals with the same name:
+    // serve them as one meal with two items.
+    const meals: DietMeal[] = []
+    for (const m of menu[d] as DietMeal[]) {
+      const last = meals[meals.length - 1]
+      if (last && last.name === m.name) {
+        last.items = [...last.items, ...m.items]
+        last.total_calories = (Number(last.total_calories) || 0) + (Number(m.total_calories) || 0)
+      } else {
+        meals.push({ ...m, items: [...m.items] })
+      }
+    }
     return { day, meals, daily_total_calories: dayTotal(meals) }
   })
-  const distinct = new Set(days.flatMap((d) => d.meals.map((m) => m.items[0]?.recipe_id))).size
-  // Every recommended recipe per meal, so the plan page can offer swaps.
-  const options = Object.fromEntries(slots.map((s) => [s.label, s.options]))
+  const distinct = new Set(days.flatMap((d) => d.meals.flatMap((m) => m.items.map((i) => i.recipe_id)))).size
+  // Every recommended main per meal (and side, under "<meal> side"), so the
+  // plan page can offer swaps.
+  const options: Record<string, RecipeOption[]> = {}
+  for (const s of slots) options[s.role === "side" ? `${s.label} side` : s.label] = s.options
   return { days, distinct, options }
 }
 
@@ -865,7 +887,9 @@ Use EXACTLY this schema:
           {
             "food": "Food name",
             "calories": 400,
-            "protein": 25
+            "protein": 25,
+            "carbs": 45,
+            "fat": 12
           }
         ],
         "total_calories": 400
@@ -1032,6 +1056,10 @@ export async function POST(req: Request) {
       .maybeSingle()
     const previousPrefs = (previous.data?.plan as JsonValue | null)?.meta?.preferences ?? {}
     const mealsPerDay = clampMealsPerDay(body?.mealsPerDay ?? previousPrefs?.meals_per_day ?? 4)
+    // Cuisine preference ("indian", ...): a ranking preference for recipes and
+    // an instruction for LLM-written menus. "any" clears it.
+    const rawCuisine = body?.cuisine !== undefined ? body.cuisine : previousPrefs?.cuisine ?? null
+    const cuisine = typeof rawCuisine === "string" && /^[a-z_]{2,24}$/.test(rawCuisine) && rawCuisine !== "any" ? rawCuisine : null
     const exerciseChoice = body?.exercisesPerSession ?? previousPrefs?.exercises_per_session ?? null
     const exerciseCount = exercisesPerSession(training.workoutMinutes, exerciseChoice)
 
@@ -1046,6 +1074,7 @@ export async function POST(req: Request) {
       activityLevel: profile?.activity_level,
       goal: profile?.goal,
       mealsPerDay,
+      withSides: true,
     })
 
     let recommendation: RecommendResponse | null = null
@@ -1054,6 +1083,7 @@ export async function POST(req: Request) {
       const recResult = await recommend({
         user_id: userId,
         meals: targets.meals.map(({ slot, kcal_target, min_protein_g }) => ({ slot, kcal_target, min_protein_g })),
+        cuisine,
         dietary_restrictions: dietaryRestrictionsFromProfile(profile),
         liked_recipe_ids: await likedRecipeIds(supabase, userId),
         // One recipe per weekday plus a few spares to swap in.
@@ -1093,7 +1123,7 @@ export async function POST(req: Request) {
       difficultyBoost,
       [
         buildMealSeed(targets, recommendation),
-        recipeWeek ? "" : buildWrittenDietRules(targets, mealsPerDay),
+        recipeWeek ? "" : buildWrittenDietRules(targets, mealsPerDay, cuisine),
         buildExerciseSeed(exerciseOptions),
       ]
         .filter(Boolean)
@@ -1213,6 +1243,7 @@ export async function POST(req: Request) {
         preferences: {
           meals_per_day: mealsPerDay,
           exercises_per_session: exerciseChoice === null ? null : exerciseCount,
+          cuisine: cuisine ?? "any",
         },
         exercises_per_session: exerciseCount,
         exercises_added_to_reach_count: exercisesAdded,

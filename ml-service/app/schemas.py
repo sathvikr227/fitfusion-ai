@@ -108,7 +108,8 @@ class CalorieResponse(MLModel):
 
 
 # ── 2. Meal recommender ───────────────────────────────────────────────────────
-MealSlot = Literal["breakfast", "lunch", "dinner", "snack"]
+# "side" = a side dish served with a main (raita with biryani, salad with pasta).
+MealSlot = Literal["breakfast", "lunch", "dinner", "snack", "side"]
 
 
 class MealRequestSlot(MLModel):
@@ -120,13 +121,16 @@ class MealRequestSlot(MLModel):
 class RecommendRequest(MLModel):
     """One meal plan day. Next.js computes the per-meal calorie targets."""
 
-    meals: list[MealRequestSlot] = Field(..., min_length=1, max_length=6)
+    meals: list[MealRequestSlot] = Field(..., min_length=1, max_length=12)
     dietary_restrictions: list[str] = Field(default_factory=list)
     per_meal: int = Field(default=5, ge=1, le=20)
     exclude_recipe_ids: list[int] = Field(default_factory=list)
     # Food.com recipe IDs the user has eaten (plan meals marked eaten). Drives
     # the personal part of the hybrid ranking; empty = cold start (popularity).
     liked_recipe_ids: list[int] = Field(default_factory=list, max_length=500)
+    # Preferred cuisine ("indian", "italian", ...). A ranking preference, not a
+    # filter: matching recipes come first, others fill the rest of the list.
+    cuisine: str | None = None
     user_id: str | None = None
 
 
@@ -138,6 +142,14 @@ class RecommendedRecipe(MLModel):
     minutes: int
     likes_last_year: int
     likes_all_time: int
+    # Macros in grams (Food.com %DV x pre-2016 FDA daily values) and the
+    # ingredient list; None when the catalog predates catalog-v2.
+    carbs_g: float | None = None
+    fat_g: float | None = None
+    sugar_g: float | None = None
+    sodium_mg: float | None = None
+    ingredients: list[str] = Field(default_factory=list)
+    cuisine: str | None = None
     # Weighted contribution of each hybrid signal (popularity, als, text) to
     # this recipe's score; empty when the hybrid is not loaded.
     score_breakdown: dict[str, float] = Field(default_factory=dict)

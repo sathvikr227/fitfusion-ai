@@ -42,7 +42,30 @@ NON_MEAL_NAME = re.compile(
 
 FLAG_COLUMNS = ["is_vegetarian", "is_vegan", "is_eggetarian", "is_dairy_free", "is_gluten_free", "is_nut_free"]
 SLOT_COLUMNS = ["course_breakfast", "course_main_dish", "course_salads", "course_soups_stews",
-                "course_snacks", "course_appetizers", "course_desserts", "course_beverages"]
+                "course_snacks", "course_appetizers", "course_desserts", "course_beverages", "course_side_dishes"]
+
+# %DV -> grams. Food.com used the pre-2016 FDA daily values; with fat 65 g and
+# carbs 300 g, 4*protein + 4*carbs + 9*fat reproduces each recipe's kcal within
+# 2.7% (median, catalog recipes) vs 5-7% for the 2016 values.
+DV = {"fat_g": ("fat_pdv", 65.0), "carbs_g": ("carbs_pdv", 300.0), "sugar_g": ("sugar_pdv", 50.0),
+      "satfat_g": ("satfat_pdv", 20.0), "sodium_mg": ("sodium_pdv", 2400.0)}
+
+# Cuisine label from Food.com tags, first match wins. Used as a ranking
+# preference only ("prefer Indian"), never as a dietary filter.
+CUISINE_TAGS = [
+    ("indian", {"indian", "pakistani"}), ("chinese", {"chinese"}), ("thai", {"thai"}),
+    ("japanese", {"japanese"}), ("middle_eastern", {"middle-eastern", "lebanese", "turkish", "moroccan"}),
+    ("greek", {"greek"}), ("italian", {"italian"}), ("mexican", {"mexican", "tex-mex"}),
+    ("asian", {"asian"}), ("american", {"american", "southern-united-states", "north-american"}),
+]
+
+
+def cuisine_of(tags) -> str | None:
+    tag_set = set(tags)
+    for label, wanted in CUISINE_TAGS:
+        if tag_set & wanted:
+            return label
+    return None
 
 
 def main() -> None:
@@ -58,8 +81,13 @@ def main() -> None:
     all_time = likes["recipe_id"].value_counts()
 
     catalog = recipes.loc[recipes["recommendable"],
-                          ["recipe_id", "name", "minutes", "kcal", "protein_g", "tags",
-                           *FLAG_COLUMNS, *SLOT_COLUMNS]].copy()
+                          ["recipe_id", "name", "minutes", "kcal", "protein_g", "tags", "ingredients",
+                           *[src for src, _ in DV.values()], *FLAG_COLUMNS, *SLOT_COLUMNS]].copy()
+    for column, (src, grams) in DV.items():
+        catalog[column] = (catalog[src] * grams / 100.0).round(1)
+    catalog = catalog.drop(columns=[src for src, _ in DV.values()])
+    catalog["cuisine"] = catalog["tags"].map(cuisine_of)
+    catalog["ingredients"] = catalog["ingredients"].map(lambda items: [str(i) for i in items])
     catalog["course_breads"] = catalog["tags"].map(lambda t: "breads" in t)
     non_meal_tag = catalog["tags"].map(lambda t: bool(NON_MEAL_TAGS.intersection(t)))
     non_meal = non_meal_tag | catalog["name"].str.contains(NON_MEAL_NAME)
@@ -69,7 +97,7 @@ def main() -> None:
     catalog["likes_all_time"] = catalog["recipe_id"].map(all_time).fillna(0).astype(int)
 
     in_a_slot = catalog[["course_breakfast", "course_main_dish", "course_salads", "course_soups_stews",
-                         "course_snacks", "course_appetizers"]].any(axis=1)
+                         "course_snacks", "course_appetizers", "course_side_dishes"]].any(axis=1)
     catalog = catalog[in_a_slot & (catalog["likes_all_time"] > 0) & ~catalog["course_beverages"]]
     catalog = catalog.sort_values(["likes_last_year", "likes_all_time", "recipe_id"],
                                   ascending=[False, False, True]).reset_index(drop=True)
@@ -80,6 +108,7 @@ def main() -> None:
         print(f"    {column:20s} {int(catalog[column].sum())}")
     for flag in FLAG_COLUMNS:
         print(f"    {flag:20s} {int(catalog[flag].sum())}")
+    print("  Cuisines:", catalog["cuisine"].value_counts().to_dict())
     print("\n  Top 5 overall:")
     for row in catalog.head(5).itertuples():
         print(f"    {row.name[:50]:50s} {row.kcal:6.0f} kcal  {row.likes_last_year} likes last year")
@@ -96,6 +125,9 @@ def main() -> None:
         },
         "vegetarian_audit": f"{AUDIT_2_TRUE_VEGETARIAN}/{AUDIT_SIZE} correct on a fresh random sample",
         "model_version": "meal-popularity-v1",
+        # v2 adds macros in grams, ingredients, cuisine and side dishes; the
+        # ranking (popularity window and order) is unchanged.
+        "catalog_version": "catalog-v2",
     }
     path = MODEL_DIR / ARTIFACT
     joblib.dump(bundle, path)

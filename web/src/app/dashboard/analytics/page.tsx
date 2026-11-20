@@ -193,6 +193,7 @@ function AnomalyAlerts({
               {alerts.length === 0
                 ? "All metrics look normal"
                 : `${alerts.length} alert${alerts.length > 1 ? "s" : ""} detected`}
+              {" · z-score vs your own history (|z| ≥ 2), last 30 days"}
             </p>
           </div>
         </div>
