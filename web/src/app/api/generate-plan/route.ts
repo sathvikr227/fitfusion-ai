@@ -1060,6 +1060,8 @@ export async function POST(req: Request) {
     // an instruction for LLM-written menus. "any" clears it.
     const rawCuisine = body?.cuisine !== undefined ? body.cuisine : previousPrefs?.cuisine ?? null
     const cuisine = typeof rawCuisine === "string" && /^[a-z_]{2,24}$/.test(rawCuisine) && rawCuisine !== "any" ? rawCuisine : null
+    // Lower-fat recipes first (opt-in; off by default per PROTOCOL_MACRO_BALANCE.md).
+    const macroBalance = (typeof body?.macroBalance === "boolean" ? body.macroBalance : previousPrefs?.macro_balance) === true
     const exerciseChoice = body?.exercisesPerSession ?? previousPrefs?.exercises_per_session ?? null
     const exerciseCount = exercisesPerSession(training.workoutMinutes, exerciseChoice)
 
@@ -1084,6 +1086,7 @@ export async function POST(req: Request) {
         user_id: userId,
         meals: targets.meals.map(({ slot, kcal_target, min_protein_g }) => ({ slot, kcal_target, min_protein_g })),
         cuisine,
+        macro_balance: macroBalance,
         dietary_restrictions: dietaryRestrictionsFromProfile(profile),
         liked_recipe_ids: await likedRecipeIds(supabase, userId),
         // One recipe per weekday plus a few spares to swap in.
@@ -1244,6 +1247,7 @@ export async function POST(req: Request) {
           meals_per_day: mealsPerDay,
           exercises_per_session: exerciseChoice === null ? null : exerciseCount,
           cuisine: cuisine ?? "any",
+          macro_balance: macroBalance,
         },
         exercises_per_session: exerciseCount,
         exercises_added_to_reach_count: exercisesAdded,

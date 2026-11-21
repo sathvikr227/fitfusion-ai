@@ -208,3 +208,34 @@ def test_side_slot_returns_side_dishes_with_macros_and_ingredients():
         assert abs(est - r["kcal"]) <= max(60, 0.35 * r["kcal"])
     # sides never repeat the main's recipes
     assert not {r["recipe_id"] for r in side} & {r["recipe_id"] for r in out["meals"][0]["recipes"]}
+
+
+# ── macro balance (PROTOCOL_MACRO_BALANCE.md; opt-in) ─────────────────────────
+
+def _fat_share(r):
+    total = 4 * r["protein_g"] + 4 * (r["carbs_g"] or 0) + 9 * (r["fat_g"] or 0)
+    return 9 * (r["fat_g"] or 0) / total if total else 1.0
+
+
+def test_macro_balance_puts_lower_fat_recipes_first_and_is_off_by_default():
+    if "fat_g" not in catalog():
+        pytest.skip("catalog predates catalog-v2")
+    off = post(per_meal=10)
+    on = post(per_meal=10, macro_balance=True)
+    assert ids(off) == ids(post(per_meal=10, macro_balance=False))
+    for meal in on["meals"]:
+        shares = [_fat_share(r) <= 0.35 + 1e-9 for r in meal["recipes"]]
+        # balanced recipes form a prefix (a re-ranking, not a filter)
+        assert shares == sorted(shares, reverse=True), meal["slot"]
+    fat_on = sum(_fat_share(r) for m in on["meals"] for r in m["recipes"])
+    fat_off = sum(_fat_share(r) for m in off["meals"] for r in m["recipes"])
+    assert fat_on < fat_off
+
+
+def test_macro_balance_keeps_cuisine_as_the_outer_tier():
+    if "cuisine" not in catalog():
+        pytest.skip("catalog predates catalog-v2")
+    out = post(cuisine="indian", macro_balance=True, per_meal=10)
+    lunch = next(m for m in out["meals"] if m["slot"] == "lunch")["recipes"]
+    indian = [r["cuisine"] == "indian" for r in lunch]
+    assert indian == sorted(indian, reverse=True)

@@ -131,6 +131,9 @@ class RecommendRequest(MLModel):
     # Preferred cuisine ("indian", "italian", ...). A ranking preference, not a
     # filter: matching recipes come first, others fill the rest of the list.
     cuisine: str | None = None
+    # Recipes with <= 35% of energy from fat first (demos/model2_recommender/
+    # PROTOCOL_MACRO_BALANCE.md). A re-ranking, not a filter.
+    macro_balance: bool = False
     user_id: str | None = None
 
 

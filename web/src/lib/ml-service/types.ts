@@ -61,6 +61,9 @@ export type RecommendRequest = {
   liked_recipe_ids?: number[]
   /** Preferred cuisine ("indian", ...): matching recipes rank first; not a filter. */
   cuisine?: string | null
+  /** Recipes with <= 35% of energy from fat first. Opt-in: it costs ~39% Recall@10
+   *  (models/reports/meal_macro_balance.json). */
+  macro_balance?: boolean
   user_id?: string
 }
 

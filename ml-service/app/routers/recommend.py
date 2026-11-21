@@ -65,6 +65,7 @@ SLOTS_EXCLUDING_DESSERTS = {"lunch", "dinner", "side"}
 # Breads (pizza dough, focaccia) are fine for breakfast or a snack, not as lunch or dinner.
 SLOTS_EXCLUDING_BREADS = {"lunch", "dinner"}
 
+FAT_SHARE_MAX = 0.35      # upper end of the adult fat range (20-35% of energy)
 KCAL_BAND = 0.25          # ±25% around the slot target
 KCAL_BAND_WIDENED = 0.50  # used when the tight band has too few recipes
 
@@ -99,6 +100,20 @@ def candidates_for(catalog: pd.DataFrame, slot: str, restrictions: list[str], mi
     if excluded:
         mask &= ~catalog["recipe_id"].isin(excluded)
     return catalog[mask]
+
+
+def fat_share(frame: pd.DataFrame) -> np.ndarray:
+    """Share of energy from fat (9 kcal/g) over protein + carbs + fat; NaN if unknown."""
+    if "fat_g" not in frame or "carbs_g" not in frame:
+        return np.full(len(frame), np.nan)
+    fat = frame["fat_g"].to_numpy(dtype=float) * 9
+    total = frame["protein_g"].to_numpy(dtype=float) * 4 + frame["carbs_g"].to_numpy(dtype=float) * 4 + fat
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(total > 0, fat / total, np.nan)
+
+
+def balanced(frame: pd.DataFrame) -> np.ndarray:
+    return np.nan_to_num(fat_share(frame), nan=1.0) <= FAT_SHARE_MAX
 
 
 def _num(value) -> float | None:
@@ -160,12 +175,19 @@ def recommend(
         cuisine = None
 
     def preferred(frame: pd.DataFrame) -> pd.DataFrame:
-        """Recipes of the preferred cuisine first (each part in hybrid order)."""
+        """Tiers, each in hybrid order: preferred cuisine first, then (with
+        macro_balance) recipes with a fat share of energy <= FAT_SHARE_MAX."""
         ordered = ranked(frame)
-        if cuisine is None or "cuisine" not in ordered or ordered.empty:
+        if ordered.empty:
             return ordered
-        match = ordered["cuisine"] == cuisine
-        return pd.concat([ordered[match], ordered[~match]])
+        tier = np.zeros(len(ordered), dtype=int)
+        if cuisine is not None and "cuisine" in ordered:
+            tier += np.where(ordered["cuisine"].to_numpy() == cuisine, 0, 2)
+        if req.macro_balance:
+            tier += np.where(balanced(ordered), 0, 1)
+        if not tier.any():
+            return ordered
+        return ordered.iloc[np.argsort(tier, kind="stable")]
 
     for meal in req.meals:
         pool = candidates_for(catalog, meal.slot, restrictions, meal.min_protein_g, used)

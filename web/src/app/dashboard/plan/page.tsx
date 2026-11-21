@@ -44,7 +44,7 @@ type StructuredPlan = {
     daily_total_calories?: number | null
   }
   workout_plan?: WorkoutDay[]
-  meta?: { preferences?: { meals_per_day?: number; exercises_per_session?: number | null; cuisine?: string }; exercises_per_session?: number }
+  meta?: { preferences?: { meals_per_day?: number; exercises_per_session?: number | null; cuisine?: string; macro_balance?: boolean }; exercises_per_session?: number }
 }
 
 type PlanHistoryItem = {
@@ -190,6 +190,7 @@ export default function PlanPage() {
   const [mealsPerDay, setMealsPerDay] = useState(4)
   const [exerciseChoice, setExerciseChoice] = useState<string>("auto")
   const [cuisine, setCuisine] = useState<string>("any")
+  const [macroBalance, setMacroBalance] = useState(false)
 
   // Workout execution tracking
   const [executionMap, setExecutionMap] = useState<Record<string, ExecutionRecord>>({})
@@ -230,6 +231,7 @@ export default function PlanPage() {
     const ex = prefs?.exercises_per_session
     setExerciseChoice(typeof ex === "number" && ex >= 3 && ex <= 10 ? String(ex) : "auto")
     setCuisine(typeof prefs?.cuisine === "string" ? prefs.cuisine : "any")
+    setMacroBalance(prefs?.macro_balance === true)
   }, [plan, dietMeals.length])
 
   const totalWorkoutBurn = useMemo(() => {
@@ -433,6 +435,7 @@ export default function PlanPage() {
     mealsPerDay,
     exercisesPerSession: exerciseChoice === "auto" ? null : Number(exerciseChoice),
     cuisine,
+    macroBalance,
   })
 
   useEffect(() => {
@@ -913,6 +916,18 @@ export default function PlanPage() {
                       <option key={v} value={v}>{l}</option>
                     ))}
                   </select>
+                </label>
+                <label
+                  className="flex items-center gap-2 text-slate-600 dark:text-slate-300"
+                  title="Prefer recipes with at most 35% of calories from fat. Fewer of the most popular recipes."
+                >
+                  <input
+                    type="checkbox"
+                    checked={macroBalance}
+                    onChange={(e) => setMacroBalance(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-purple-600"
+                  />
+                  Lower-fat recipes
                 </label>
               </div>
 
