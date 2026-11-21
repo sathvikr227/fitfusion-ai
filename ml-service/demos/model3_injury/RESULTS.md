@@ -1,5 +1,67 @@
 # Model 3 — results
 
+## Round 3 (not served) — load relative to the athlete's own baseline
+
+Numbers from `models/reports/injury_load_round3.json` and `outputs/training_log_round3.txt`.
+Plan: `PROTOCOL_ROUND3.md`, committed before any round-3 feature met the label (`ae731cb`).
+
+### Headline
+
+- **Not served, by a hair.** ROC-AUC **0.628 [95% CI 0.595, 0.657]** clears the 0.55 bar, but the
+  gain over round 2 as served is **+0.025 [−0.002, +0.050]**. The rule needed the lower bound
+  above 0. Round 2 keeps serving unchanged.
+- **The direction is consistent.** Round 3 beat round 2 in every one of the 5 repeats (0.627,
+  0.626, 0.631, 0.624, 0.624 vs 0.594–0.606). It beats the week-0 logistic regression
+  (+0.032 [+0.004, +0.060]), which round 2 only tied.
+- **The elevated flag now carries information.** The top 10% of days have 1.81× the injury rate
+  of the rest, CI [1.35, 2.40], and it catches 17% of injury days. Round 2's flag was 1.33×
+  [0.94, 1.80], so its CI included "no better than chance".
+- Calibration slope 0.95; the Brier score equals prevalence-only (0.01323 vs 0.01325), as in round 2.
+
+### Leakage screens
+
+- No single feature reaches the 0.75 stop. The most separating is `z_max_km_day_w0` (0.605):
+  longest run last week, relative to the athlete's own usual longest run.
+- Rows without a baseline (4,327, too little history) have a lower injury rate than rows with
+  one (1.04% vs 1.38%). That artefact could flatter the model, so the AUC was re-measured on rows
+  with a baseline only: 0.630 vs round 2's 0.602, Δ +0.028 [+0.001, +0.054]. The gain does not
+  come from the no-baseline rows. This check is secondary, so it does not change the decision.
+
+### Results (all 74 athletes, out-of-fold, 5 repeats)
+
+| Model | ROC-AUC [95% CI] | PR-AUC |
+|---|---|---|
+| **Round 3 candidate** (nested; winners: XGB depth 1 in 14 of 25 folds, LR in 9) | **0.628** [0.595, 0.657] | 0.0197 |
+| Round 2 as served (XGB depth 2 x 100 on the 22 week features) | 0.602 [0.569, 0.633] | 0.0179 |
+| Week 0 only, logistic regression | 0.595 [0.563, 0.627] | 0.0170 |
+| Rule: sessions last week | 0.567 [0.538, 0.597] | 0.0156 |
+| Rule: ACWR (km) | 0.529 [0.508, 0.551] | 0.0143 |
+
+| Paired difference (ROC-AUC) | Δ | 95% CI |
+|---|---|---|
+| Round 3 − round 2 as served | +0.025 | [−0.002, +0.050] |
+| Round 3 − week 0 only | +0.032 | [+0.004, +0.060] |
+| Round 3 − sessions rule | +0.060 | [+0.025, +0.096] |
+| Round 3 − ACWR rule | +0.098 | [+0.058, +0.136] |
+
+**Secondary (not fresh).** On round 1's 14 test athletes: 0.660 [0.569, 0.726] (round 2: 0.597).
+
+**Final model** (artifact written with `serve: false`, so the registry ignores it): XGBoost depth
+1 x 100 on 46 features. Top features by mean |SHAP|: longest run last week vs own norm,
+strength sessions in weeks 1 and 0 vs own norm, the athlete's usual weekly km, rest days last week.
+
+### Decision (as pre-registered)
+
+| Rule | Result |
+|---|---|
+| CI low of ROC-AUC > 0.55 | 0.595 → met |
+| CI low of (round 3 − round 2 as served) > 0 | −0.002 → **not met** |
+| **Replace round 2** | **no** |
+
+Serving round 3 would need a documented owner override, as was done for Model 5. Serving it would
+also need the Next.js history read to send up to 372 days instead of 21. That change was not made,
+because the rule failed.
+
 ## Round 2 (served) — three weeks of training load
 
 Numbers from `models/reports/injury_load_round2.json` and `outputs/training_log_round2.txt`.

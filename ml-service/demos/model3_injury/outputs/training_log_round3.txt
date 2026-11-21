@@ -1,0 +1,80 @@
+
+========================================================================
+  Model 3 round 3 — load relative to the athlete's own baseline (PROTOCOL_ROUND3.md)
+========================================================================
+[data] {'rows': 42798, 'athletes': 74, 'injury_days': 575, 'prevalence': 0.01344, 'athletes_with_injury': 61, 'min_days_between_injuries_same_athlete': 22, 'missing_values': 0}
+
+========================================================================
+  Leakage screen
+========================================================================
+  z_max_km_day_w0      0.6051
+  z_max_km_day_w1      0.5926
+  z_km_w0              0.5911
+  z_km_w1              0.5855
+  strength_w0          0.5837
+  strength_w1          0.5828
+  z_strength_w0        0.5816
+  z_strength_w1        0.5776
+  z_sessions_w0        0.5768
+  z_rest_days_w0       0.4236
+  baseline: 38471 rows with (injury rate 0.01378), 4327 without (0.0104)
+  seed 42 fold 0: winner XGB-d1-n100  inner 0.6422 outer 0.6348  (43s)
+  seed 42 fold 1: winner LR-C0.1      inner 0.6418 outer 0.6122  (125s)
+  seed 42 fold 2: winner XGB-d1-n300  inner 0.6488 outer 0.5875  (239s)
+  seed 42 fold 3: winner XGB-d2-n100  inner 0.6300 outer 0.6771  (344s)
+  seed 42 fold 4: winner XGB-d1-n100  inner 0.6231 outer 0.6267  (29442s)
+  seed 42 pooled AUC: Candidate 0.6268, Round2-served 0.6062, Week0-LogReg 0.5959
+  seed 43 fold 0: winner XGB-d1-n100  inner 0.6422 outer 0.6348  (29530s)
+  seed 43 fold 1: winner LR-C0.1      inner 0.6373 outer 0.6167  (29810s)
+  seed 43 fold 2: winner XGB-d1-n300  inner 0.6488 outer 0.5875  (30331s)
+  seed 43 fold 3: winner XGB-d1-n100  inner 0.6377 outer 0.6693  (30633s)
+  seed 43 fold 4: winner LR-C0.01     inner 0.6225 outer 0.6238  (30881s)
+  seed 43 pooled AUC: Candidate 0.6255, Round2-served 0.6009, Week0-LogReg 0.5951
+  seed 44 fold 0: winner XGB-d1-n100  inner 0.6422 outer 0.6348  (31359s)
+  seed 44 fold 1: winner LR-C0.1      inner 0.6418 outer 0.6122  (31608s)
+  seed 44 fold 2: winner XGB-d1-n100  inner 0.6528 outer 0.6079  (31863s)
+  seed 44 fold 3: winner BAG-d2-n100  inner 0.6308 outer 0.6730  (35534s)
+  seed 44 fold 4: winner LR-C0.01     inner 0.6217 outer 0.6271  (35799s)
+  seed 44 pooled AUC: Candidate 0.6305, Round2-served 0.6043, Week0-LogReg 0.5956
+  seed 45 fold 0: winner XGB-d1-n100  inner 0.6422 outer 0.6348  (36005s)
+  seed 45 fold 1: winner LR-C0.1      inner 0.6373 outer 0.6167  (36219s)
+  seed 45 fold 2: winner XGB-d1-n300  inner 0.6522 outer 0.5810  (36441s)
+  seed 45 fold 3: winner XGB-d1-n100  inner 0.6359 outer 0.6689  (36646s)
+  seed 45 fold 4: winner LR-C0.01     inner 0.6225 outer 0.6238  (36848s)
+  seed 45 pooled AUC: Candidate 0.6240, Round2-served 0.5994, Week0-LogReg 0.5949
+  seed 46 fold 0: winner XGB-d1-n100  inner 0.6422 outer 0.6348  (37062s)
+  seed 46 fold 1: winner LR-C0.1      inner 0.6373 outer 0.6167  (37294s)
+  seed 46 fold 2: winner XGB-d1-n300  inner 0.6522 outer 0.5810  (37543s)
+  seed 46 fold 3: winner XGB-d1-n100  inner 0.6359 outer 0.6689  (37802s)
+  seed 46 fold 4: winner LR-C0.01     inner 0.6225 outer 0.6238  (38059s)
+  seed 46 pooled AUC: Candidate 0.6240, Round2-served 0.5994, Week0-LogReg 0.5949
+
+========================================================================
+  Athlete-cluster bootstrap (2,000 resamples)
+========================================================================
+  Candidate          ROC-AUC 0.6275 [0.595, 0.657]  PR-AUC 0.0197
+  Round2-served      ROC-AUC 0.6024 [0.569, 0.633]  PR-AUC 0.0179
+  Week0-LogReg       ROC-AUC 0.5952 [0.563, 0.627]  PR-AUC 0.0170
+  Rule-ACWR-km       ROC-AUC 0.5287 [0.508, 0.551]  PR-AUC 0.0143
+  Rule-sessions-w0   ROC-AUC 0.5666 [0.538, 0.597]  PR-AUC 0.0156
+  Candidate minus Round2-served      Δ +0.0245 [-0.0021, +0.0501]
+  Candidate minus Week0-LogReg       Δ +0.0320 [+0.0040, +0.0598]
+  Candidate minus Rule-sessions-w0   Δ +0.0595 [+0.0250, +0.0957]
+  Candidate minus Rule-ACWR-km       Δ +0.0983 [+0.0581, +0.1359]
+  rows with a baseline only: {'rows': 38471, 'Candidate': {'roc_auc': 0.6299, 'roc_auc_ci95': [0.5968, 0.6601]}, 'Round2-served': {'roc_auc': 0.6017, 'roc_auc_ci95': [0.5682, 0.6322]}, 'Candidate minus Round2-served': {'difference': 0.0277, 'ci95': [0.0014, 0.0536]}}
+  elevated: {'flag_rate': 0.1029, 'injury_rate_flagged': 0.02248, 'injury_rate_not_flagged': 0.0124, 'recall': 0.1722, 'lift': 1.813, 'lift_ci95': [1.3473, 2.4012]}
+
+[decision] {'rule': 'replace round 2 iff CI low of ROC-AUC > 0.55 and CI low of (candidate - round 2 as served) > 0', 'candidate_roc_auc': 0.6275, 'candidate_roc_auc_ci_low': 0.5949, 'difference_vs_round2_ci_low': -0.0021, 'serve': False}
+
+========================================================================
+  Secondary — round 1's 14 test athletes (not fresh)
+========================================================================
+  {'winner': 'XGB-d1-n100', 'test_athletes': 14, 'test_injuries': 118, 'roc_auc': 0.6602, 'roc_auc_ci95': [0.5686, 0.726], 'round2_reference': 0.597}
+
+========================================================================
+  Final model — nested selection on all 74 athletes
+========================================================================
+  winner XGB-d1-n100; threshold (p90) 0.02338; prevalence 0.01344
+  top features: [('z_max_km_day_w0', 0.15434), ('z_strength_w1', 0.0922), ('z_strength_w0', 0.08529), ('base_km', 0.06453), ('rest_days_w0', 0.05116), ('z_max_km_day_w1', 0.0328), ('sessions_w0', 0.03213), ('km_w1', 0.02248)]
+[artifact] wrote C:\Users\Sathv\OneDrive\Desktop\fitfusion-ai-wb\ml-service\models\injury_load_round3.pkl (serve=False)
+[report] wrote C:\Users\Sathv\OneDrive\Desktop\fitfusion-ai-wb\ml-service\models\reports\injury_load_round3.json
