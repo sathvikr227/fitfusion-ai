@@ -176,12 +176,13 @@ export async function buildUserHistory(
         .limit(SESSION_WINDOW * 2),
 
       supabase
-        // 120 days covers the trajectory model's 4 runs (within 56 days) and
-        // the run before them; the injury week filters to its own 7 days.
+        // 240 days covers the trajectory model's 12 runs (round 2: 8 earlier runs
+        // within 120 days of the last 4) and the run before them; the injury
+        // week filters to its own 7 days.
         .from("cardio_logs")
         .select("date, activity, distance_km, duration_minutes")
         .eq("user_id", userId)
-        .gte("date", daysAgo(120)),
+        .gte("date", daysAgo(240)),
 
       supabase
         .from("workout_plans")
@@ -318,7 +319,7 @@ export async function buildUserHistory(
     .filter((r) => String(r.date) < daysAgo(0))
     .flatMap((r) => namesByLog.get(String(r.id)) ?? [])
 
-  const runSessions = buildRunSessions(cardioRes.data ?? [])
+  const runSessions = buildRunSessions(cardioRes.data ?? [], 4, 12)
 
   return {
     sessions,

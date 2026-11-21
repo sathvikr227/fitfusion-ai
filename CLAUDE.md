@@ -44,7 +44,7 @@ fitfusion-ai-wb/
 | 1 | Session energy expenditure: calibrated XGBoost HR model + SHAP (Keytel, then MET fallback) | `POST /predict/calories` | MET-only estimate | `/api/workout-log` (Cardio + Workout tabs) |
 | 2 | Hybrid meal recommender (0.5 popularity + 0.25 ALS + 0.25 ingredient TF-IDF) within dietary filters + calorie bands; content-based exercise recommender | `POST /recommend`, `POST /recommend/exercises` | LLM-invented meals, calories and exercises | `/api/generate-plan` |
 | 3 | Training-load injury risk: XGBoost on 3 weekly load summaries of 74 runners' real injuries (round 2, served; round 1 failed its rule) + rule-based body regions (knee/back/shoulder/hamstring) | `POST /predict/injury-risk` | reactive injury logging | `/api/adaptive-replan`, `/api/ml-insights` |
-| 4 | PyTorch Transformer running trajectory (improve/plateau/regress of 10 km-equivalent pace), trained on 34,753 Strava runners; completion-slope rule for non-runners | `POST /predict/trajectory` | single-week completion rate | `/api/adaptive-replan`, `/api/ml-insights` |
+| 4 | PyTorch Transformer running trajectory (improve/plateau/regress of 10 km-equivalent pace), trained on 34,753 Strava runners; round 2 (served 2026-11-21) reads 12 runs (acc 0.548), round 1 (4 runs) when fewer; completion-slope rule for non-runners | `POST /predict/trajectory` | single-week completion rate | `/api/adaptive-replan`, `/api/ml-insights` |
 | 5 | PPO agent over a real-data-calibrated `FitFusionEnv` (rounds 1-2 hit a time-limit bootstrap bug; round 3 fixed it, beats both baselines, failed the per-user injury criterion, and is **served by the owner's documented override** 2026-11-09) | `POST /rl/action` | the if/else block in `/api/adaptive-replan` | `/api/adaptive-replan` |
 
 `/predict/calorie` and `/predict/injury` remain as aliases for the Step 1 paths.
@@ -90,6 +90,13 @@ hard filters for equipment, injuries, level and target muscles
 (`app/exercise_recommender.py`). **Vegetarian = no meat and no egg** (the app
 offers Eggetarian separately). Teacher demo: `ml-service/demos/model2_recommender/`.
 
+`macro_balance` (2026-11-21, `PROTOCOL_MACRO_BALANCE.md`, pre-registered `3a71040`): recipes with
+<= 35% of energy from fat first in each calorie band. It cuts the fat share of served recipes from
+38-41% to 20-26%, but costs 38.6% of Recall@10 (guardrail 25%), so it is **opt-in** ("Lower-fat
+recipes" on the Plan page, `meta.preferences.macro_balance`), not the default. Catalog v2
+(`build_meal_catalog.py`) carries carbs/fat/sugar/sodium grams, ingredients, cuisine and side
+dishes; `cuisine` is a ranking preference; lunch and dinner are a main plus a side.
+
 Stage 3 was rebuilt on 2026-10-28. The old multi-label model labelled Gym Members
 rows with rules over its own inputs (F1 = 1.0 was circular) and is retired. No open
 dataset has real knee/back/shoulder/hamstring labels (SoccerMon: knee 10 episodes
@@ -118,6 +125,15 @@ last-week-only logistic regression and does not significantly beat "sessions las
 top-10% `overall_elevated` flag has lift 1.33 [0.94, 1.80]. The endpoint needs 21 days (7 days
 -> `overall_risk: null` + `imputed`); Next.js sends 21 (`history.ts`).
 
+Stage 3 round 3 (2026-11-20/21, `demos/model3_injury/PROTOCOL_ROUND3.md`, pre-registered `ae731cb`)
+adds each athlete's own baseline (week-0 values on event days d-365...d-28; the 28-day lag clears
+the 21-day pre-injury gap) and expresses the 3 weeks as z-scores against it (`REL_FEATURES`,
+`week_rel_from_days`). ROC-AUC 0.628 [0.595, 0.657], better than round 2 in all 5 repeats, and
+the p90 flag's lift is 1.81 [1.35, 2.40]. But the gain over round 2 is +0.025 [-0.002, +0.050], and
+the rule required the lower bound > 0, so it is **not served** (`injury_load_round3.pkl` has
+`serve: false`; the registry does not load it). Serving it would need an owner override and
+372 days of load from `history.ts`.
+
 Stage 4 was rebuilt on 2026-10-28. The old Transformer read pseudo-sequences
 regrouped from cross-sectional Gym Members rows (accuracy 0.459) and is retired;
 FitFusion's Supabase history is seeded/test data (user-confirmed) and is never
@@ -132,6 +148,16 @@ baseline, so it is **served**; the 65% target is not met. In the app it reads th
 4 running `cardio_logs` days (`web/src/lib/ml-service/run-sessions.ts`); anyone else
 gets the completion-slope rule with `stub: true` and a `reason`. Teacher demo:
 `ml-service/demos/model4_trajectory/`.
+
+Stage 4 round 2 (2026-11-21, `demos/model4_trajectory/PROTOCOL_ROUND2.md`, pre-registered `9e6131f`;
+owner delegated the decisions). The Transformer also reads the 8 runs before the 4 input runs
+(`CONTEXT_SEQ_LEN = 12`; the earlier 8 must start within 120 days). Same windows, labels and
+athlete split as round 1. Test accuracy **0.548 [0.546, 0.551]** vs round 1's 0.481 on the same
+windows (+0.068 [+0.065, +0.070]), and +0.010 over gradient boosting on 12 runs, so it is
+**served**: `models/trajectory_runs_round2.pt` + `_meta.json`, loaded only when its meta says
+`serve: true`. The endpoint uses it when 12 valid runs exist and round 1 otherwise
+(`sessions_used`); `run-sessions.ts` sends up to 12 run days from 240 days of `cardio_logs`.
+The 65% target is still not met.
 
 Stage 5 was rebuilt on 2026-10-28 (design decisions delegated by the user). The old
 env paid +1 for any completion rise (so PPO learned REDUCE) and was calibrated on 2

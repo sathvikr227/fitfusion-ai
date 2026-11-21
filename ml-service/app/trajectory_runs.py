@@ -17,6 +17,8 @@ import torch
 import torch.nn as nn
 
 SEQ_LEN = 4
+CONTEXT_SEQ_LEN = 12          # round 2: the 8 runs before the 4 input runs, then those 4
+CONTEXT_MAX_DAYS = 120        # the previous window must start within this of the current one
 WINDOW_SPAN_DAYS = 56          # the 8 sessions of a training window fall within this
 RIEGEL_EXPONENT = 1.06
 MIN_KM, MAX_KM = 1.0, 60.0
@@ -40,10 +42,10 @@ def valid_run(distance_km: float, duration_min: float) -> bool:
     return MIN_KM <= distance_km <= MAX_KM and MIN_PACE <= pace <= MAX_PACE
 
 
-def session_matrix(runs: Sequence[Mapping]) -> np.ndarray:
-    """4 runs (oldest first) with distance_km, duration_min, gap_days, date -> (4, 5) raw features."""
-    if len(runs) != SEQ_LEN:
-        raise ValueError(f"need exactly {SEQ_LEN} runs, got {len(runs)}")
+def session_matrix(runs: Sequence[Mapping], length: int = SEQ_LEN) -> np.ndarray:
+    """`length` runs (oldest first) with distance_km, duration_min, gap_days, date -> (length, 5) raw features."""
+    if len(runs) != length:
+        raise ValueError(f"need exactly {length} runs, got {len(runs)}")
     rows = []
     for run in runs:
         d, t = float(run["distance_km"]), float(run["duration_min"])
@@ -58,10 +60,11 @@ class RunTransformer(nn.Module):
     """Linear embed + learned positions -> TransformerEncoder (2 x 4 heads) -> mean pool -> 3 classes."""
 
     def __init__(self, n_features: int = len(SESSION_FEATURES), d_model: int = 32, n_head: int = 4,
-                 n_layers: int = 2, ff: int = 128, dropout: float = 0.1, n_classes: int = 3):
+                 n_layers: int = 2, ff: int = 128, dropout: float = 0.1, n_classes: int = 3,
+                 seq_len: int = SEQ_LEN):
         super().__init__()
         self.embed = nn.Linear(n_features, d_model)
-        self.positional = nn.Parameter(torch.zeros(1, SEQ_LEN, d_model))
+        self.positional = nn.Parameter(torch.zeros(1, seq_len, d_model))
         layer = nn.TransformerEncoderLayer(d_model=d_model, nhead=n_head, dim_feedforward=ff,
                                            dropout=dropout, batch_first=True)
         self.encoder = nn.TransformerEncoder(layer, num_layers=n_layers)

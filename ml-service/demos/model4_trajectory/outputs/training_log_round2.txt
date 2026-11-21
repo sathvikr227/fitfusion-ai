@@ -1,0 +1,43 @@
+
+========================================================================
+  Model 4 round 2 — 12-run context (PROTOCOL_ROUND2.md)
+========================================================================
+[data] round-1 windows 1,091,424; with a previous window <= 120 d: 1,054,771
+[split] train: {'windows': 737702, 'athletes': 23865, 'class_counts': {'REGRESS': 246622, 'PLATEAU': 246054, 'IMPROVE': 245026}}
+[split] val: {'windows': 158658, 'athletes': 5107, 'class_counts': {'REGRESS': 53041, 'PLATEAU': 52863, 'IMPROVE': 52754}}
+[split] test: {'windows': 158411, 'athletes': 5106, 'class_counts': {'REGRESS': 52866, 'PLATEAU': 53017, 'IMPROVE': 52528}}
+
+========================================================================
+  Transformer (12 runs) — seed 42
+========================================================================
+    epoch  1  loss 0.9848  val acc 0.5409  macro-F1 0.5398  (490s)
+    epoch  2  loss 0.9532  val acc 0.5409  macro-F1 0.5393  (827s)
+    epoch  3  loss 0.9495  val acc 0.5470  macro-F1 0.5455  (739s)
+    epoch  4  loss 0.9480  val acc 0.5471  macro-F1 0.5477  (3924s)
+    epoch  5  loss 0.9465  val acc 0.5441  macro-F1 0.5430  (500s)
+    epoch  6  loss 0.9457  val acc 0.5476  macro-F1 0.5460  (433s)
+    epoch  7  loss 0.9449  val acc 0.5441  macro-F1 0.5430  (402s)
+    epoch  8  loss 0.9445  val acc 0.5484  macro-F1 0.5466  (438s)
+    epoch  9  loss 0.9440  val acc 0.5495  macro-F1 0.5467  (522s)
+    epoch 10  loss 0.9432  val acc 0.5492  macro-F1 0.5472  (552s)
+    epoch 11  loss 0.9430  val acc 0.5485  macro-F1 0.5491  (553s)
+    epoch 12  loss 0.9428  val acc 0.5496  macro-F1 0.5466  (266s)
+
+========================================================================
+  Round 1 as served, and baselines
+========================================================================
+
+========================================================================
+  Test athletes — round-2 model scored once
+========================================================================
+  Transformer-12 (round 2)         acc 0.5482 [0.5456, 0.551]  macro-F1 0.5492
+  Transformer-4 (round 1 served)   acc 0.4807 [0.4781, 0.4837]  macro-F1 0.4805
+  Gradient boosting (12 runs)      acc 0.5385 [0.5357, 0.5413]  macro-F1 0.5381
+  Majority                         acc 0.3337 [0.3309, 0.3367]  macro-F1 0.1668
+  round 2 − Transformer-4 (round 1 served)   {'difference': 0.0675, 'ci95': [0.0648, 0.0702]}
+  round 2 − Gradient boosting (12 runs)      {'difference': 0.0097, 'ci95': [0.008, 0.0118]}
+  round 2 − Majority                         {'difference': 0.2145, 'ci95': [0.2107, 0.2184]}
+
+[decision] {'rule': 'serve iff CI low of (round-2 - round-1 served) test accuracy > 0', 'gain': {'difference': 0.0675, 'ci95': [0.0648, 0.0702]}, 'serve': True, 'slide_target_accuracy_over_0_65_met': False}
+[report] wrote C:\Users\Sathv\OneDrive\Desktop\fitfusion-ai-wb\ml-service\models\reports\trajectory_runs_round2.json
+[artifact] wrote trajectory_runs_round2.pt, trajectory_runs_round2_meta.json (serve=True) in 9741s

@@ -4,7 +4,8 @@
 // session per day with a run (several runs on a day are summed, as in the
 // dataset's daily file), kept only if 1-60 km at 3-15 min/km. The model reads
 // the last 4 such days plus the gap before each, so a 5th, earlier run day is
-// needed for the first gap.
+// needed for the first gap. Round 2 (PROTOCOL_ROUND2.md) reads up to 12 run days
+// (8 earlier + the last 4) when they exist; `max` asks for them.
 
 export type RunSession = {
   date: string
@@ -23,7 +24,8 @@ const DAY_MS = 86_400_000
 
 export function buildRunSessions(
   cardioLogs: Array<{ date?: unknown; activity?: unknown; distance_km?: unknown; duration_minutes?: unknown }>,
-  count = 4
+  count = 4,
+  max = count
 ): RunSession[] {
   const byDay = new Map<string, { km: number; minutes: number }>()
   for (const row of cardioLogs) {
@@ -44,8 +46,9 @@ export function buildRunSessions(
     .sort(([a], [b]) => (a < b ? -1 : 1))
   if (days.length < count + 1) return []
 
+  const take = Math.min(Math.max(max, count), days.length - 1)
   const sessions: RunSession[] = []
-  for (let i = days.length - count; i < days.length; i++) {
+  for (let i = days.length - take; i < days.length; i++) {
     const [day, run] = days[i]
     const time = Date.parse(`${day}T00:00:00Z`)
     sessions.push({

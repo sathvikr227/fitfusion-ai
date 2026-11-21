@@ -22,7 +22,15 @@ from ..auth import require_bearer
 from ..features import TRAJECTORY_CLASSES
 from ..model_registry import ModelRegistry, get_registry
 from ..schemas import SessionFeatures, TrajectoryRequest, TrajectoryResponse
-from ..trajectory_runs import SEQ_LEN, WINDOW_SPAN_DAYS, predict_probs, session_matrix, valid_run
+from ..trajectory_runs import (
+    CONTEXT_MAX_DAYS,
+    CONTEXT_SEQ_LEN,
+    SEQ_LEN,
+    WINDOW_SPAN_DAYS,
+    predict_probs,
+    session_matrix,
+    valid_run,
+)
 
 log = logging.getLogger("ml-service.trajectory")
 router = APIRouter(prefix="/predict", tags=["trajectory"])
@@ -69,6 +77,24 @@ def model_input(sessions: list[SessionFeatures]) -> tuple[np.ndarray | None, str
     return raw, None
 
 
+def context_input(sessions: list[SessionFeatures]) -> np.ndarray | None:
+    """The (12, 5) round-2 input (8 earlier runs + the last 4), or None when the last 12
+    sessions are not all valid runs or the earlier 8 start > CONTEXT_MAX_DAYS before the 4."""
+    runs = sessions[-CONTEXT_SEQ_LEN:]
+    if len(runs) < CONTEXT_SEQ_LEN or any(s.distance_km is None or s.gap_days is None for s in runs):
+        return None
+    if not all(valid_run(s.distance_km, s.duration * 60) for s in runs):
+        return None
+    context = CONTEXT_SEQ_LEN - SEQ_LEN
+    if sum(s.gap_days for s in runs[1:context + 1]) > CONTEXT_MAX_DAYS:
+        return None
+    return session_matrix([
+        {"distance_km": s.distance_km, "duration_min": s.duration * 60, "gap_days": s.gap_days,
+         "day_of_week": s.day_of_week}
+        for s in runs
+    ], length=CONTEXT_SEQ_LEN)
+
+
 def rule_response(req: TrajectoryRequest, reason: str) -> TrajectoryResponse:
     label, probs = rule_based_trajectory(req.sessions)
     return TrajectoryResponse(
@@ -100,13 +126,17 @@ def predict_trajectory(
     if raw is None:
         return rule_response(req, reason)
 
-    probabilities = predict_probs(reg.trajectory_model, meta, raw)[0]
+    model, used = reg.trajectory_model, SEQ_LEN
+    ctx = context_input(req.sessions) if reg.trajectory_ctx_model is not None else None
+    if ctx is not None:  # round 2: 12 runs when available, round 1 otherwise
+        model, meta, raw, used = reg.trajectory_ctx_model, reg.trajectory_ctx_meta, ctx, CONTEXT_SEQ_LEN
+    probabilities = predict_probs(model, meta, raw)[0]
     index = int(np.argmax(probabilities))
     return TrajectoryResponse(
         label=TRAJECTORY_CLASSES[index],
         trajectory_score=index,
         probs={name: round(float(p), 4) for name, p in zip(TRAJECTORY_CLASSES, probabilities)},
-        sessions_used=SEQ_LEN,
+        sessions_used=used,
         model_version=meta.get("model_version", "trajectory-runs-transformer-v1"),
         stub=False,
     )
