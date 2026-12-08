@@ -47,10 +47,32 @@ function levelFor(injury: Insights["injury"]): RiskLevel {
   return "Low"
 }
 
-const RECOMMENDATION: Record<RiskLevel, string> = {
-  Low: "Training load looks normal. Keep your routine and prioritise recovery.",
-  Moderate: "Load is around or above average. Watch for fatigue and keep at least one rest day.",
-  High: "Load or a body region is flagged. Ease off the flagged areas and consider an extra rest day.",
+// The advice names the actual reason for the level. "Moderate" can come from
+// the load model (>= 1x average) or from a body region on watch (for example a
+// recorded injury) while load is below average, and the old fixed sentence
+// said "load is around or above average" even at 0.8x.
+function recommendationFor(level: RiskLevel, injury: Insights["injury"]): string {
+  const watchedKeys = Object.entries(injury.risk ?? {})
+    .filter(([region, v]) => !injury.flagged.includes(region) && v >= injury.threshold / 2)
+    .map(([region]) => region)
+  const watched = watchedKeys.map((region) => REGION_LABEL[region] ?? region)
+  const watchedReason = injury.basis?.[watchedKeys[0]] ?? "recent load"
+  const loadHigh = (injury.relativeRisk ?? 0) >= 1
+  if (level === "High") {
+    return injury.flagged.length > 0
+      ? `Flagged: ${injury.flagged.map((r) => REGION_LABEL[r] ?? r).join(", ")}. Ease off exercises that load ${injury.flagged.length > 1 ? "these areas" : "this area"} and consider an extra rest day.`
+      : "Training load is well above average. Consider an extra rest day this week."
+  }
+  if (level === "Moderate") {
+    const parts: string[] = []
+    if (loadHigh) parts.push("Training load is at or above average, so watch for fatigue and keep at least one rest day.")
+    else if (injury.relativeRisk != null) parts.push("Training load is below average.")
+    if (watched.length > 0) {
+      parts.push(`Keep an eye on: ${watched.join(", ")} (${watchedReason}). Go easy on exercises that load ${watched.length > 1 ? "these areas" : "it"}.`)
+    }
+    return parts.join(" ")
+  }
+  return "Training load looks normal. Keep your routine and prioritise recovery."
 }
 
 const LEVEL_COLORS: Record<RiskLevel, { border: string; bg: string; badge: string; label: string }> = {
@@ -190,13 +212,13 @@ export function InjuryRiskWidget({ userId }: { userId: string }) {
               }`}
             >
               {REGION_LABEL[region] ?? region}
-              {flagged.has(region) ? " · flagged" : ""}
+              {flagged.has(region) ? " · flagged" : value >= injury.threshold / 2 ? " · watch" : ""}
             </span>
           ))}
         </div>
       )}
 
-      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{RECOMMENDATION[level]}</p>
+      <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{recommendationFor(level, injury)}</p>
 
       <div className="mt-4 grid grid-cols-3 gap-2 pt-3 border-t border-current/10">
         {[

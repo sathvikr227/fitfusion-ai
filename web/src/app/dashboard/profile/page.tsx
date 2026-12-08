@@ -356,43 +356,25 @@ export default function ProfilePage() {
                   label="Goal"
                   value={goal}
                   onChange={setGoal}
-                  options={[
-                    "Weight Loss",
-                    "Muscle Gain",
-                    "General Fitness",
-                    "Strength",
-                    "Endurance",
-                  ]}
+                  options={GOAL_OPTIONS}
                 />
                 <SelectField
                   label="Activity Level"
                   value={activityLevel}
                   onChange={setActivityLevel}
-                  options={[
-                    "Sedentary",
-                    "Lightly Active",
-                    "Moderately Active",
-                    "Very Active",
-                  ]}
+                  options={ACTIVITY_OPTIONS}
                 />
                 <SelectField
                   label="Diet Preference"
                   value={dietPreference}
                   onChange={setDietPreference}
-                  options={["Vegetarian", "Non-Vegetarian", "Vegan", "Eggetarian"]}
+                  options={DIET_OPTIONS}
                 />
                 <SelectField
                   label="Training Style"
                   value={trainingStyle}
                   onChange={setTrainingStyle}
-                  options={[
-                    "Gym",
-                    "Strength Training",
-                    "Calisthenics",
-                    "Home Workouts",
-                    "Yoga",
-                    "Running",
-                  ]}
+                  options={TRAINING_OPTIONS}
                 />
               </div>
             </SectionCard>
@@ -501,10 +483,10 @@ export default function ProfilePage() {
                 <SummaryRow label="Gender" value={gender} />
                 <SummaryRow label="Height" value={height ? `${height} cm` : ""} />
                 <SummaryRow label="Weight" value={weight ? `${weight} kg` : ""} />
-                <SummaryRow label="Goal" value={goal} />
-                <SummaryRow label="Activity" value={activityLevel} />
-                <SummaryRow label="Diet" value={dietPreference} />
-                <SummaryRow label="Training" value={trainingStyle} />
+                <SummaryRow label="Goal" value={optionLabel(goal, GOAL_OPTIONS)} />
+                <SummaryRow label="Activity" value={optionLabel(activityLevel, ACTIVITY_OPTIONS)} />
+                <SummaryRow label="Diet" value={optionLabel(dietPreference, DIET_OPTIONS)} />
+                <SummaryRow label="Training" value={optionLabel(trainingStyle, TRAINING_OPTIONS)} />
                 <SummaryRow label="Workout time" value={dailyTimeAvailable} />
                 <SummaryRow label="Sleep" value={sleepHours} />
                 <SummaryRow label="Rest days" value={restDaysPerWeek} />
@@ -615,6 +597,22 @@ function Field({
   )
 }
 
+// Profiles saved by older onboarding code store "weight_loss" /
+// "moderately_active", while these selects offer "Weight Loss" /
+// "Moderately Active". Matching on a normalised form keeps the saved value
+// selected (it showed "Select an option") and lets the summary show the label.
+const normOption = (v: string) => v.toLowerCase().replace(/[^a-z0-9+]+/g, " ").trim()
+
+function optionLabel(value: string, options: string[]): string {
+  if (!value) return value
+  return options.find((o) => normOption(o) === normOption(value)) ?? value
+}
+
+const GOAL_OPTIONS = ["Weight Loss", "Muscle Gain", "General Fitness", "Strength", "Endurance"]
+const ACTIVITY_OPTIONS = ["Sedentary", "Lightly Active", "Moderately Active", "Very Active"]
+const DIET_OPTIONS = ["Vegetarian", "Non-Vegetarian", "Vegan", "Eggetarian"]
+const TRAINING_OPTIONS = ["Gym", "Strength Training", "Calisthenics", "Home Workouts", "Yoga", "Running"]
+
 function SelectField({
   label,
   value,
@@ -630,11 +628,14 @@ function SelectField({
     <div>
       <label className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">{label}</label>
       <select
-        value={value}
+        value={optionLabel(value, options)}
         onChange={(e) => onChange(e.target.value)}
         className="w-full rounded-xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 px-4 py-3 text-slate-900 dark:text-white outline-none transition focus:border-purple-500 focus:ring-2 focus:ring-purple-500/20"
       >
         <option value="">Select an option</option>
+        {value && !options.some((o) => normOption(o) === normOption(value)) && (
+          <option value={value}>{value}</option>
+        )}
         {options.map((option) => (
           <option key={option} value={option}>
             {option}

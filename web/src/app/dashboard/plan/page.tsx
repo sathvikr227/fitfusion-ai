@@ -502,7 +502,13 @@ export default function PlanPage() {
 
       if (recentLogs && recentLogs.length > 0) {
         const uniqueDays = new Set(recentLogs.map((r: any) => r.date)).size
-        setCompletionRate(Math.round((uniqueDays / 14) * 100))
+        // Planned workout days in 14 days, not 14 calendar days: rest days
+        // are not missed workouts.
+        let planObj: any = latestPlan?.plan
+        if (typeof planObj === "string") { try { planObj = JSON.parse(planObj) } catch { planObj = null } }
+        const weekDays: any[] = Array.isArray(planObj?.workout_plan) ? planObj.workout_plan : []
+        const activePerWeek = weekDays.filter((d) => !isRestDay(d)).length || 7
+        setCompletionRate(Math.min(100, Math.round((uniqueDays / (activePerWeek * 2)) * 100)))
       } else {
         setCompletionRate(0)
       }

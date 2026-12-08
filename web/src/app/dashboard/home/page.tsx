@@ -118,14 +118,14 @@ function computeFallbackMetrics(profile: {
   const offset = gender === "female" ? 10.8 : gender === "male" ? 0 : 5.4
   const bodyFat = Math.max(3, Math.min(50, Number((base + offset).toFixed(1))))
 
-  const status = bmi < 18.5 ? "Underweight" : bmi < 25 ? "Fit" : bmi < 30 ? "Overweight" : "Obese"
+  const status = bmi < 18.5 ? "Underweight" : bmi < 25 ? "Normal" : bmi < 30 ? "Overweight" : "Obese"
 
   const goal = String(profile.goal ?? "").toLowerCase()
   const wantsLoss = goal.includes("fat") || goal.includes("lose") || goal.includes("weight")
   const wantsMuscle = goal.includes("muscle") || goal.includes("gain")
   let targetBmi = 22.0
   if (status === "Underweight") targetBmi = wantsMuscle ? 22.0 : 21.0
-  else if (status === "Fit") targetBmi = wantsMuscle ? 23.5 : 22.0
+  else if (status === "Normal") targetBmi = wantsMuscle ? 23.5 : 22.0
   else if (status === "Overweight") targetBmi = 23.0
   else targetBmi = 24.0
   if (wantsLoss) targetBmi = Math.min(targetBmi, bmi)
@@ -147,7 +147,7 @@ function computeFallbackMetrics(profile: {
 function statusColor(status: string | null) {
   if (!status) return "text-slate-500 dark:text-slate-400"
   const s = status.toLowerCase()
-  if (s === "fit") return "text-emerald-600"
+  if (s === "fit" || s === "normal") return "text-emerald-600"
   if (s === "underweight") return "text-amber-600"
   if (s === "overweight" || s === "obese") return "text-rose-600"
   return "text-slate-700 dark:text-slate-300"
@@ -156,7 +156,7 @@ function statusColor(status: string | null) {
 function statusBg(status: string | null) {
   if (!status) return "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
   const s = status.toLowerCase()
-  if (s === "fit") return "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800"
+  if (s === "fit" || s === "normal") return "bg-emerald-50 dark:bg-emerald-900/20 border-emerald-200 dark:border-emerald-800"
   if (s === "underweight") return "bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800"
   if (s === "overweight" || s === "obese") return "bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-800"
   return "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700"
@@ -409,7 +409,9 @@ export default function HomeDashboard() {
 
       // Use saved metrics if present; otherwise compute from profile + latest weight.
       if (metricsRes.data && metricsRes.data.bmi != null) {
-        setMetrics(metricsRes.data as BodyMetrics)
+        // Older rows say "Fit" for BMI 18.5-24.9; the WHO category is "Normal".
+        const saved = metricsRes.data as BodyMetrics
+        setMetrics({ ...saved, status: saved.status === "Fit" ? "Normal" : saved.status })
       } else {
         const fallback = computeFallbackMetrics(profileData, latestWeightKg)
         if (fallback) setMetrics(fallback)
@@ -617,9 +619,9 @@ export default function HomeDashboard() {
             accent="bg-green-50"
           />
           <MetricCard
-            label="Plan — Daily Calories"
+            label="Plan — Today's Calories"
             value={planSummary?.dailyCalories ? `${planSummary.dailyCalories} kcal` : "--"}
-            sub="From your current plan"
+            sub="Today's planned meals"
             icon={TrendingUp}
             accent="bg-purple-50"
           />
@@ -722,7 +724,7 @@ export default function HomeDashboard() {
                   {[
                     { label: "Meals / day", value: String(planSummary.mealCount) },
                     { label: "Workout days", value: String(planSummary.workoutDayCount) },
-                    { label: "Daily intake", value: `${planSummary.dailyCalories} kcal` },
+                    { label: "Intake today", value: `${planSummary.dailyCalories} kcal` },
                     { label: "Weekly burn", value: `${planSummary.totalWeeklyBurn} kcal` },
                   ].map(({ label, value }) => (
                     <div key={label} className="rounded-2xl bg-slate-50 dark:bg-slate-800/50 p-4">
@@ -763,7 +765,7 @@ export default function HomeDashboard() {
             {/* Status card */}
             {metrics && (
               <div className={`rounded-3xl border p-6 shadow-sm ${statusBg(metrics.status)}`}>
-                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">Fitness Status</h2>
+                <h2 className="text-lg font-semibold text-slate-900 dark:text-white">BMI Status</h2>
                 <p className={`mt-2 text-3xl font-bold ${statusColor(metrics.status)}`}>
                   {metrics.status ?? "--"}
                 </p>
@@ -855,10 +857,12 @@ export default function HomeDashboard() {
               )}
             </div>
 
-            {/* Macro Rings */}
-            {(macroTargets.calories > 0 || macroTargets.protein > 0) && (
+            {/* Macro Rings. The calorie target is the current plan's daily total
+                (same number as the "Plan — Today's Calories" card); protein, carbs
+                and fat come from the Dream Body targets on the profile. */}
+            {((planSummary?.dailyCalories ?? 0) > 0 || macroTargets.calories > 0 || macroTargets.protein > 0) && (
               <MacroRings
-                calories={{ consumed: todayMacros.caloriesConsumed, target: macroTargets.calories || (planSummary?.dailyCalories ?? 0) }}
+                calories={{ consumed: todayMacros.caloriesConsumed, target: planSummary?.dailyCalories || macroTargets.calories }}
                 protein={{ consumed: todayMacros.proteinConsumed, target: macroTargets.protein }}
                 carbs={{ consumed: todayMacros.carbsConsumed, target: macroTargets.carbs }}
                 fat={{ consumed: todayMacros.fatConsumed, target: macroTargets.fat }}

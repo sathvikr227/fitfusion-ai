@@ -416,10 +416,19 @@ export default function HelpPage() {
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">What you get</p>
                 </div>
                 <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
-                  <li>• Clear step-by-step instructions</li>
-                  <li>• YouTube search link for demo videos</li>
-                  <li>• Body-part searches like chest, core, upper chest, and lower chest return exercise lists</li>
-                  <li>• Tap any workout card to open that exact exercise</li>
+                  {mode === "diet" ? (
+                    <>
+                      <li>• Ingredient list for the dish</li>
+                      <li>• Clear step-by-step instructions</li>
+                      <li>• YouTube search link for a recipe video</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>• Form guidance and target muscles</li>
+                      <li>• Body-part searches like chest, core, upper chest, and lower chest return exercise lists</li>
+                      <li>• Tap any workout card to open that exact exercise</li>
+                    </>
+                  )}
                 </ul>
               </div>
             </div>

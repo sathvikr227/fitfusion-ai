@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import { currentStreak, parseDbTimestamp } from "../../../lib/dates"
+import { longestStreak, parseDbTimestamp } from "../../../lib/dates"
 import { supabase } from "../../../lib/supabase/client"
+import { fetchAllRows } from "../../../lib/supabase/fetch-all"
 import { Lock, Star, Zap, Trophy } from "lucide-react"
 
 // ─── Achievement Definitions ──────────────────────────────────────────────────
@@ -46,8 +47,11 @@ type EarnedMap = Record<string, string> // achievementId -> unlocked_at ISO stri
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+// Streak badges are milestones: a 7-day streak earned in the past stays
+// earned, so they use the longest run in the history, not the current one
+// (which left "Hat Trick" locked for a user whose best streak is 16 days).
 function calcStreak(dates: string[]): number {
-  return currentStreak(dates)
+  return longestStreak(dates)
 }
 
 function getDistinctDays(rows: { date?: string | null; created_at?: string }[]): string[] {
@@ -101,7 +105,10 @@ export default function AchievementsPage() {
       { data: plans },
     ] = await Promise.all([
       supabase.from("workout_logs").select("date, created_at").eq("user_id", uid),
-      supabase.from("meal_logs").select("date, created_at").eq("user_id", uid),
+      // Paged: more than 1000 meal rows would otherwise be cut off silently.
+      fetchAllRows<{ date: string | null; created_at: string }>((from, to) =>
+        supabase.from("meal_logs").select("date, created_at").eq("user_id", uid).order("id").range(from, to)
+      ),
       supabase.from("water_logs").select("date, created_at").eq("user_id", uid),
       supabase.from("weight_logs").select("created_at").eq("user_id", uid),
       supabase.from("workout_plans").select("created_at").eq("user_id", uid).limit(1),

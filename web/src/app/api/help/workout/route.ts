@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireUser } from "../../../../lib/supabase/require-user";
 import Groq from "groq-sdk";
 import { groqJson } from "../../../../lib/groq-json"
+import { exerciseImageUrl } from "../../../../lib/exercise-images"
 
 export const runtime = "nodejs"
 
@@ -713,6 +714,20 @@ function isBodyPartQuery(query: string): boolean {
   return BODY_PART_KEYWORDS.some((kw) => q === kw || q === kw + "s");
 }
 
+// Without ExerciseDB (no RAPIDAPI_KEY) every card came back with gifUrl null
+// and showed a placeholder. Fill missing pictures from free-exercise-db
+// (public domain, strict name match; no match keeps the placeholder).
+function withImages<T extends { type: string; title: string; gifUrl: string | null }>(result: T): T {
+  if (result.type === "list") {
+    const list = result as unknown as WorkoutListResponse
+    return {
+      ...result,
+      exercises: list.exercises.map((ex) => ({ ...ex, gifUrl: ex.gifUrl ?? exerciseImageUrl(ex.title) })),
+    }
+  }
+  return result.gifUrl ? result : { ...result, gifUrl: exerciseImageUrl(result.title) }
+}
+
 async function handleQuery(query: string) {
   const normalizedQuery = query.trim();
 
@@ -726,11 +741,11 @@ async function handleQuery(query: string) {
     // For body-part queries: Groq is primary (always returns 8 good exercises).
     // ExerciseDB is used only if Groq fails, since its dataset may be limited.
     const groqResult = await fetchWorkoutFromGroq(normalizedQuery);
-    if (groqResult) return NextResponse.json(groqResult);
+    if (groqResult) return NextResponse.json(withImages(groqResult));
 
     try {
       const dbResult = await fetchByBodyPart(normalizedQuery);
-      if (dbResult && dbResult.exercises.length >= 3) return NextResponse.json(dbResult);
+      if (dbResult && dbResult.exercises.length >= 3) return NextResponse.json(withImages(dbResult));
     } catch (err) {
       console.error("ExerciseDB body-part fetch error:", err);
     }
@@ -740,14 +755,14 @@ async function handleQuery(query: string) {
       const dbResult = await fetchFromExerciseDb(normalizedQuery);
       // Only accept if it has real content (muscles or steps) — rejects low-score guesses
       if (dbResult && (dbResult.muscles.length > 0 || dbResult.steps.length > 0)) {
-        return NextResponse.json(dbResult);
+        return NextResponse.json(withImages(dbResult));
       }
     } catch (err) {
       console.error("ExerciseDB single fetch error:", err);
     }
 
     const groqResult = await fetchWorkoutFromGroq(normalizedQuery);
-    if (groqResult) return NextResponse.json(groqResult);
+    if (groqResult) return NextResponse.json(withImages(groqResult));
   }
 
   // Last-resort static fallback

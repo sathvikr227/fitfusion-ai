@@ -7,6 +7,8 @@ import { currentStreak, localDateStr, longestStreak, plural } from "../../../lib
 import { supabase } from "../../../lib/supabase/client"
 import { Loader2, Download, Brain, ChevronDown, ChevronUp } from "lucide-react"
 import { MLInsightsCard } from "../components/MLInsightsCard"
+import { fetchAllRows } from "../../../lib/supabase/fetch-all"
+import { isRestDay } from "../../../lib/plan-structure"
 import {
   LineChart,
   Line,
@@ -340,6 +342,11 @@ export default function AnalyticsPage() {
   const [loadingReport, setLoadingReport] = useState<ReportPeriod | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
 
+  // Workout days per week in the current plan. The training-load banner
+  // compares against it: a plan that prescribes 6 days must not be called
+  // "overtraining" when it is followed.
+  const [plannedDaysPerWeek, setPlannedDaysPerWeek] = useState<number | null>(null)
+
   useEffect(() => {
     const load = async () => {
       const {
@@ -352,6 +359,21 @@ export default function AnalyticsPage() {
       }
 
       setUserId(user.id)
+
+      void supabase
+        .from("workout_plans")
+        .select("plan")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then(({ data }) => {
+          let plan: any = data?.plan
+          if (typeof plan === "string") { try { plan = JSON.parse(plan) } catch { plan = null } }
+          const days: any[] = Array.isArray(plan?.workout_plan) ? plan.workout_plan : []
+          const active = days.filter((d) => !isRestDay(d)).length
+          if (active > 0) setPlannedDaysPerWeek(active)
+        })
 
       const [weightRes, workoutRes, sleepRes, mealRes] = await Promise.all([
         supabase
@@ -368,11 +390,16 @@ export default function AnalyticsPage() {
           .from("sleep_logs")
           .select("date, sleep_hours")
           .eq("user_id", user.id),
-        supabase
-          .from("meal_logs")
-          .select("total_calories, date")
-          .eq("user_id", user.id)
-          .order("date", { ascending: true, nullsFirst: false }),
+        // Paged: more than 1000 meal rows would otherwise be cut off silently.
+        fetchAllRows<{ total_calories: number | null; date: string | null }>((from, to) =>
+          supabase
+            .from("meal_logs")
+            .select("total_calories, date")
+            .eq("user_id", user.id)
+            .order("date", { ascending: true, nullsFirst: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
       ])
 
       if (weightRes.data) setWeightLogs(weightRes.data)
@@ -668,23 +695,27 @@ export default function AnalyticsPage() {
     let message: string
     const flags: string[] = []
 
-    if (maxConsecutive >= 6 || workoutsLast7 >= 6) {
+    // Thresholds are relative to the plan: training as often as the plan asks
+    // is "on plan", not overtraining. Without a plan, 5 days/week is the norm.
+    const planned = plannedDaysPerWeek ?? 5
+    if (workoutsLast7 >= 7 || maxConsecutive >= Math.max(7, planned + 2)) {
       level = "high"
-      message = "Overtraining detected — schedule at least 1–2 rest days this week."
-      if (maxConsecutive >= 6) flags.push(`${maxConsecutive} consecutive workout days`)
-      if (workoutsLast7 >= 6) flags.push(`${workoutsLast7} sessions in last 7 days`)
-    } else if (maxConsecutive >= 4 || workoutsLast7 >= 5) {
+      message = "No rest day in the last week. Schedule at least one full rest day."
+      if (maxConsecutive >= Math.max(7, planned + 2)) flags.push(`${maxConsecutive} consecutive workout days`)
+      if (workoutsLast7 >= 7) flags.push(`${workoutsLast7} sessions in last 7 days`)
+    } else if (workoutsLast7 > planned) {
       level = "moderate"
-      message = "High training load — monitor fatigue and prioritise sleep and nutrition."
-      if (maxConsecutive >= 4) flags.push(`${maxConsecutive} consecutive workout days`)
-      if (workoutsLast7 >= 5) flags.push(`${workoutsLast7} sessions in last 7 days`)
+      message = `More sessions than your plan's ${planned} days a week. Watch fatigue and keep the rest day${7 - planned > 1 ? "s" : ""}.`
+      flags.push(`${workoutsLast7} sessions in last 7 days (plan: ${planned})`)
     } else {
       level = "low"
-      message = "Training load looks healthy — good balance of work and recovery."
+      message = plannedDaysPerWeek
+        ? `On plan: ${workoutsLast7} of ${planned} planned sessions in the last 7 days, with rest days kept.`
+        : "Training frequency looks balanced, with rest days kept."
     }
 
     return { level, message, flags, workoutsLast7, maxConsecutive }
-  }, [workoutLogs])
+  }, [workoutLogs, plannedDaysPerWeek])
 
   // ── Summary stats ──────────────────────────────────────────────────────────
 
@@ -947,7 +978,7 @@ export default function AnalyticsPage() {
                     : injuryRisk.level === "moderate" ? "text-amber-700 dark:text-amber-300"
                     : "text-emerald-700 dark:text-emerald-300"
                   }`}>
-                    {injuryRisk.level === "high" ? "Heavy training load" : injuryRisk.level === "moderate" ? "Elevated training load" : "Balanced training load"}
+                    {injuryRisk.level === "high" ? "No rest days" : injuryRisk.level === "moderate" ? "Above planned frequency" : "Training frequency on plan"}
                   </p>
                   <div className="flex gap-3 text-xs font-medium">
                     <span className="rounded-xl bg-white/60 dark:bg-black/20 px-2.5 py-1">

@@ -208,7 +208,7 @@ function estimateBodyFatPercent(bmi: number, age: number, gender: string) {
 function getStatusFromBMI(bmi: number) {
   if (!Number.isFinite(bmi)) return "Unknown"
   if (bmi < 18.5) return "Underweight"
-  if (bmi < 25) return "Fit"
+  if (bmi < 25) return "Normal" // WHO category for BMI 18.5-24.9
   if (bmi < 30) return "Overweight"
   return "Obese"
 }
@@ -220,7 +220,7 @@ function getTargetBMI(status: string, goal: string) {
     return g.includes("muscle") ? 22.0 : 21.0
   }
 
-  if (status === "Fit") {
+  if (status === "Normal") {
     if (g.includes("muscle")) return 23.5
     if (g.includes("fat") || g.includes("lose")) return 22.0
     return 22.5
@@ -247,7 +247,7 @@ function getTargetBodyFatPercent(status: string, goal: string, gender: string) {
 
   if (isMale) {
     if (status === "Underweight") return 14
-    if (status === "Fit") {
+    if (status === "Normal") {
       if (g.includes("muscle")) return 13
       if (g.includes("fat") || g.includes("lose")) return 11
       return 12
@@ -266,7 +266,7 @@ function getTargetBodyFatPercent(status: string, goal: string, gender: string) {
   }
 
   if (status === "Underweight") return 22
-  if (status === "Fit") {
+  if (status === "Normal") {
     if (g.includes("muscle")) return 21
     if (g.includes("fat") || g.includes("lose")) return 19
     return 20

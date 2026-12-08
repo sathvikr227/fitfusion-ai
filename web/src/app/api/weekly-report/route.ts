@@ -3,6 +3,7 @@ import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 import { GROQ_MODEL } from "../../../lib/groq-model"
 import { calorieTargets } from "../../../lib/meal-targets"
+import { fetchAllRows } from "../../../lib/supabase/fetch-all"
 
 export const runtime = "nodejs"
 
@@ -76,16 +77,23 @@ export async function POST(req: Request) {
       .select("weight, date")
       .eq("user_id", userId)
       .order("date", { ascending: true })
-    const mealQuery = supabase
-      .from("meal_logs")
-      .select("total_calories, date")
-      .eq("user_id", userId)
-      .order("date", { ascending: true })
+    // Paged: the all-time ("Detailed") report can exceed the 1000-row cap.
+    const mealQuery = () =>
+      fetchAllRows<{ total_calories: number | null; date: string | null }>((from, to) => {
+        const q = supabase
+          .from("meal_logs")
+          .select("total_calories, date")
+          .eq("user_id", userId)
+        return (since ? q.gte("date", since) : q)
+          .order("date", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to)
+      })
 
     const [workoutsRes, weightsRes, mealsRes] = await Promise.all([
       since ? workoutQuery.gte("date", since) : workoutQuery,
       since ? weightQuery.gte("date", since) : weightQuery,
-      since ? mealQuery.gte("date", since) : mealQuery,
+      mealQuery(),
     ])
     const workoutLogs = workoutsRes.data
     const weightLogs = weightsRes.data
