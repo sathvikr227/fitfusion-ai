@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 import { GROQ_MODEL } from "../../../lib/groq-model"
+import { reasoningOptions } from "../../../lib/groq-json"
 
 export const runtime = "nodejs"
 
@@ -63,7 +64,8 @@ export async function POST(req: Request) {
       model: GROQ_MODEL,
       messages,
       temperature: 0.7,
-      max_tokens: 150,
+      max_tokens: 600,
+      ...reasoningOptions(GROQ_MODEL),
     })
 
     const reply = completion.choices[0]?.message?.content?.trim() || "I didn't get that. Please try again."

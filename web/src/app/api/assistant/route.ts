@@ -3,6 +3,7 @@ import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 import OpenAI from "openai"
 import { GROQ_MODEL } from "../../../lib/groq-model"
+import { reasoningOptions } from "../../../lib/groq-json"
 
 export const runtime = "nodejs"
 
@@ -335,7 +336,8 @@ ${ragContext}
 `
     : ""
 }
-Answer in 3–5 sentences unless the question needs more detail. Be specific to this user's actual data.`
+Answer in 3–5 sentences unless the question needs more detail. Be specific to this user's actual data.
+Write plain text only: no markdown (no **, #, tables or code blocks). For a list, put each item on its own line starting with "- ".`
 
     // ── Build conversation history ─────────────────────────────────────────────
     // pastMessages is newest-first; reverse to chronological, take last 8
@@ -351,7 +353,8 @@ Answer in 3–5 sentences unless the question needs more detail. Be specific to 
     const completion = await groq.chat.completions.create({
       model: GROQ_MODEL,
       temperature: 0.7,
-      max_tokens: 600,
+      max_tokens: 1500,
+      ...reasoningOptions(GROQ_MODEL),
       messages: [
         { role: "system", content: systemPrompt },
         ...history,

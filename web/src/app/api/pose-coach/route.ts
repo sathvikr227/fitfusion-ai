@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 import { GROQ_MODEL } from "../../../lib/groq-model"
+import { reasoningOptions } from "../../../lib/groq-json"
 
 export const runtime = "nodejs"
 
@@ -68,7 +69,8 @@ Paragraph 1: What went well. Paragraph 2: The #1 thing to fix next set (be concr
       model: GROQ_MODEL,
       messages: [{ role: "user", content: prompt }],
       temperature: 0.6,
-      max_tokens: 260,
+      max_tokens: 800,
+      ...reasoningOptions(GROQ_MODEL),
     })
 
     const feedback = resp.choices[0]?.message?.content?.trim() ?? ""
