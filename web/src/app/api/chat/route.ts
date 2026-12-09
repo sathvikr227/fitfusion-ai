@@ -37,14 +37,88 @@ function enforcePlanRules(plan: ChatPlan, profile: { weight?: unknown; injuries?
     return { ...day, estimated_calories_burned: Math.round(burn) }
   })
 
-  const meals = Array.isArray(plan?.diet_plan?.meals) ? plan.diet_plan.meals : null
-  const diet_plan = meals
-    ? {
-        ...plan.diet_plan,
-        daily_total_calories: meals.reduce((sum, m) => sum + (Number(m?.total_calories) || 0), 0),
-      }
-    : plan.diet_plan
-  return { ...plan, workout_plan, diet_plan }
+  return { ...plan, workout_plan, diet_plan: recomputeDiet(plan.diet_plan) }
+}
+
+type ChatMeal = { total_calories?: unknown; items?: Array<{ calories?: unknown }> }
+type ChatDay = { day?: string; meals?: ChatMeal[]; daily_total_calories?: unknown }
+
+function mealKcal(meal: ChatMeal) {
+  const fromItems = (meal?.items ?? []).reduce((s, i) => s + (Number(i?.calories) || 0), 0)
+  return fromItems > 0 ? fromItems : Number(meal?.total_calories) || 0
+}
+
+/** Meal and day totals from the items, so edited meals never keep stale numbers. */
+function recomputeDiet(diet: ChatPlan["diet_plan"]) {
+  if (!diet || typeof diet !== "object") return diet
+  const fixMeals = (meals: ChatMeal[]) => meals.map((m) => ({ ...m, total_calories: Math.round(mealKcal(m)) }))
+  const days = Array.isArray(diet.days) ? (diet.days as ChatDay[]).filter((d) => Array.isArray(d?.meals)) : []
+  if (days.length > 0) {
+    const fixedDays = days.map((d) => {
+      const meals = fixMeals(d.meals ?? [])
+      return { ...d, meals, daily_total_calories: meals.reduce((s, m) => s + m.total_calories, 0) }
+    })
+    return {
+      ...diet,
+      days: fixedDays,
+      meals: fixedDays[0].meals,
+      daily_total_calories: Math.round(fixedDays.reduce((s, d) => s + d.daily_total_calories, 0) / fixedDays.length),
+    }
+  }
+  const meals = Array.isArray(diet.meals) ? fixMeals(diet.meals as ChatMeal[]) : null
+  return meals ? { ...diet, meals, daily_total_calories: meals.reduce((s, m) => s + m.total_calories, 0) } : diet
+}
+
+/** What the LLM needs to edit: meals and workouts, without swap options or ML metadata. */
+function editablePlan(plan: any) {
+  const diet = plan?.diet_plan ?? {}
+  const days = Array.isArray(diet.days) && diet.days.length > 0 ? diet.days : null
+  return {
+    diet_plan: days ? { days } : { meals: diet.meals ?? [] },
+    workout_plan: plan?.workout_plan ?? [],
+  }
+}
+
+/**
+ * The LLM returns only meals and workouts; keep everything else the plan had
+ * (metrics, ML metadata, preferences, swap options). If the plan had a weekly
+ * menu and the LLM answered with a single day, that day applies to all 7.
+ */
+function mergeEdit(current: any, edited: any) {
+  const base = current && typeof current === "object" ? current : {}
+  const diet = edited?.diet_plan && typeof edited.diet_plan === "object" ? edited.diet_plan : {}
+  const editedDays = Array.isArray(diet.days) && diet.days.length > 0 ? diet.days : null
+  const editedMeals = Array.isArray(diet.meals) && diet.meals.length > 0 ? diet.meals : null
+  const { days: _oldDays, meals: _oldMeals, ...dietRest } = base.diet_plan ?? {}
+  // An item keeps its recipe_id only while it is still that recipe: the LLM
+  // copies ids onto dishes it renamed, which would credit the wrong recipe in
+  // the recommender's meal history.
+  const recipeNames = new Map<number, string>()
+  for (const list of Object.values((base.diet_plan?.options ?? {}) as Record<string, Array<{ recipe_id?: number; food?: string }>>)) {
+    for (const o of list ?? []) if (o?.recipe_id) recipeNames.set(o.recipe_id, String(o.food ?? "").toLowerCase())
+  }
+  for (const d of base.diet_plan?.days ?? [{ meals: base.diet_plan?.meals ?? [] }]) {
+    for (const m of d?.meals ?? []) for (const i of m?.items ?? []) if (i?.recipe_id) recipeNames.set(i.recipe_id, String(i.food ?? "").toLowerCase())
+  }
+  const checkIds = (meals: any[]) =>
+    meals.map((m) => ({
+      ...m,
+      items: (m?.items ?? []).map((i: any) => {
+        if (!i?.recipe_id || recipeNames.get(i.recipe_id) === String(i.food ?? "").toLowerCase()) return i
+        const { recipe_id: _stale, ...rest } = i
+        return rest
+      }),
+    }))
+  const diet_plan = editedDays
+    ? { ...dietRest, days: editedDays.map((d: any) => ({ ...d, meals: checkIds(d?.meals ?? []) })) }
+    : editedMeals
+      ? { ...dietRest, meals: checkIds(editedMeals) }
+      : base.diet_plan
+  return {
+    ...base,
+    workout_plan: Array.isArray(edited?.workout_plan) && edited.workout_plan.length > 0 ? edited.workout_plan : base.workout_plan,
+    diet_plan,
+  }
 }
 
 export const runtime = "nodejs"
@@ -139,10 +213,13 @@ export async function POST(req: Request) {
         console.warn("Chat history fetch warning:", historyError)
       }
 
-      history = (historyData || []).map((msg: any) => ({
-        role: msg.role as "user" | "assistant" | "system",
-        content: msg.content as string,
-      }))
+      // Only the user's recent requests: assistant turns are whole plan JSONs,
+      // and the current plan is sent anyway. Sending every past plan grew the
+      // prompt without bound until Groq rejected it.
+      history = (historyData || [])
+        .filter((msg: any) => msg.role === "user")
+        .slice(-6)
+        .map((msg: any) => ({ role: "user" as const, content: String(msg.content ?? "") }))
     }
 
     const messages: Array<{
@@ -155,6 +232,9 @@ export async function POST(req: Request) {
 You are a professional AI fitness coach.
 You must modify the existing plan based on the user's request.
 Return STRICT JSON ONLY, no markdown, no explanation, no extra text.
+Change only what the user asked for; copy everything else unchanged.
+If the current plan's diet_plan has "days" (a different menu for each weekday), return diet_plan.days with all 7 days and apply the change to every day it concerns; otherwise return diet_plan.meals.
+Keep every workout day's exercise count unless the user asks to add or remove exercises.
 Use exactly this structure:
 {
   "diet_plan": {
@@ -184,7 +264,7 @@ Use exactly this structure:
       },
       {
         role: "user",
-        content: `CURRENT PLAN:\n${JSON.stringify(currentPlan)}`,
+        content: `CURRENT PLAN:\n${JSON.stringify(editablePlan(currentPlan))}`,
       },
       ...history,
       {
@@ -197,7 +277,7 @@ Use exactly this structure:
       model: GROQ_MODEL,
       messages: messages as any,
       temperature: 0.5,
-      max_tokens: 4096,
+      max_tokens: 12000,
       response_format: { type: "json_object" },
     })
 
@@ -212,7 +292,7 @@ Use exactly this structure:
       .select("weight, injuries")
       .eq("id", authUser.id)
       .maybeSingle()
-    const plan = enforcePlanRules(extractJson(raw), profile)
+    const plan = enforcePlanRules(mergeEdit(currentPlan, extractJson(raw)), profile)
 
     // Note: plan persistence to workout_plans is handled by the client (dashboard)
     // to avoid double writes. We only persist the chat messages here.

@@ -230,7 +230,7 @@ export default function VitalsPage() {
       .from("vitals_logs")
       .select("*")
       .eq("user_id", userId)
-      .gte("date", thirtyDaysAgo.toISOString().split("T")[0])
+      .gte("date", localDateStr(thirtyDaysAgo))
       .order("date", { ascending: false })
       .limit(30)
     if (data) setLogs(data as VitalsLog[])
@@ -336,7 +336,7 @@ export default function VitalsPage() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 p-4 md:p-8">
+    <div className="">
       {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 rounded-2xl bg-slate-900 dark:bg-white px-5 py-3 text-sm font-medium text-white dark:text-slate-900 shadow-lg">

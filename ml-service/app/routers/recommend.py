@@ -59,11 +59,13 @@ SLOT_COURSES = {
     "lunch": ["course_main_dish", "course_salads", "course_soups_stews"],
     "dinner": ["course_main_dish"],
     "snack": ["course_snacks", "course_appetizers"],
+    "side": ["course_side_dishes", "course_salads", "course_soups_stews"],
 }
-SLOTS_EXCLUDING_DESSERTS = {"lunch", "dinner"}
+SLOTS_EXCLUDING_DESSERTS = {"lunch", "dinner", "side"}
 # Breads (pizza dough, focaccia) are fine for breakfast or a snack, not as lunch or dinner.
 SLOTS_EXCLUDING_BREADS = {"lunch", "dinner"}
 
+FAT_SHARE_MAX = 0.35      # upper end of the adult fat range (20-35% of energy)
 KCAL_BAND = 0.25          # ±25% around the slot target
 KCAL_BAND_WIDENED = 0.50  # used when the tight band has too few recipes
 
@@ -83,7 +85,10 @@ def canonical_restrictions(raw: list[str]) -> tuple[list[str], list[str]]:
 
 def candidates_for(catalog: pd.DataFrame, slot: str, restrictions: list[str], min_protein: float,
                    excluded: set[int]) -> pd.DataFrame:
-    mask = catalog[SLOT_COURSES[slot]].any(axis=1)
+    courses = [c for c in SLOT_COURSES[slot] if c in catalog]
+    if not courses:  # e.g. "side" against a catalog built before catalog-v2
+        return catalog.iloc[0:0]
+    mask = catalog[courses].any(axis=1)
     if slot in SLOTS_EXCLUDING_DESSERTS:
         mask &= ~catalog["course_desserts"]
     if slot in SLOTS_EXCLUDING_BREADS and "course_breads" in catalog:
@@ -95,6 +100,28 @@ def candidates_for(catalog: pd.DataFrame, slot: str, restrictions: list[str], mi
     if excluded:
         mask &= ~catalog["recipe_id"].isin(excluded)
     return catalog[mask]
+
+
+def fat_share(frame: pd.DataFrame) -> np.ndarray:
+    """Share of energy from fat (9 kcal/g) over protein + carbs + fat; NaN if unknown."""
+    if "fat_g" not in frame or "carbs_g" not in frame:
+        return np.full(len(frame), np.nan)
+    fat = frame["fat_g"].to_numpy(dtype=float) * 9
+    total = frame["protein_g"].to_numpy(dtype=float) * 4 + frame["carbs_g"].to_numpy(dtype=float) * 4 + fat
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(total > 0, fat / total, np.nan)
+
+
+def balanced(frame: pd.DataFrame) -> np.ndarray:
+    return np.nan_to_num(fat_share(frame), nan=1.0) <= FAT_SHARE_MAX
+
+
+def _num(value) -> float | None:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if np.isnan(v) else round(v, 1)
 
 
 @router.post("/recommend", response_model=RecommendResponse)
@@ -143,16 +170,35 @@ def recommend(
         value = np.where(hybrid["ids"][pos] == ids, scores.blended[pos], -1.0)
         return frame.assign(_hybrid=value).sort_values("_hybrid", ascending=False, kind="stable")
 
+    cuisine = (req.cuisine or "").strip().lower().replace("-", "_").replace(" ", "_") or None
+    if cuisine in {"any", "none"}:
+        cuisine = None
+
+    def preferred(frame: pd.DataFrame) -> pd.DataFrame:
+        """Tiers, each in hybrid order: preferred cuisine first, then (with
+        macro_balance) recipes with a fat share of energy <= FAT_SHARE_MAX."""
+        ordered = ranked(frame)
+        if ordered.empty:
+            return ordered
+        tier = np.zeros(len(ordered), dtype=int)
+        if cuisine is not None and "cuisine" in ordered:
+            tier += np.where(ordered["cuisine"].to_numpy() == cuisine, 0, 2)
+        if req.macro_balance:
+            tier += np.where(balanced(ordered), 0, 1)
+        if not tier.any():
+            return ordered
+        return ordered.iloc[np.argsort(tier, kind="stable")]
+
     for meal in req.meals:
         pool = candidates_for(catalog, meal.slot, restrictions, meal.min_protein_g, used)
         widened = False
         low, high = meal.kcal_target * (1 - KCAL_BAND), meal.kcal_target * (1 + KCAL_BAND)
-        picks = ranked(pool[pool["kcal"].between(low, high)]).head(req.per_meal)
+        picks = preferred(pool[pool["kcal"].between(low, high)]).head(req.per_meal)
         if len(picks) < req.per_meal:
             widened = True
             low = meal.kcal_target * (1 - KCAL_BAND_WIDENED)
             high = meal.kcal_target * (1 + KCAL_BAND_WIDENED)
-            picks = ranked(pool[pool["kcal"].between(low, high)]).head(req.per_meal)
+            picks = preferred(pool[pool["kcal"].between(low, high)]).head(req.per_meal)
 
         used.update(int(r) for r in picks["recipe_id"])
         meals.append(
@@ -170,6 +216,12 @@ def recommend(
                         minutes=int(r.minutes),
                         likes_last_year=int(r.likes_last_year),
                         likes_all_time=int(r.likes_all_time),
+                        carbs_g=_num(getattr(r, "carbs_g", None)),
+                        fat_g=_num(getattr(r, "fat_g", None)),
+                        sugar_g=_num(getattr(r, "sugar_g", None)),
+                        sodium_mg=_num(getattr(r, "sodium_mg", None)),
+                        ingredients=list(getattr(r, "ingredients", None) or []),
+                        cuisine=getattr(r, "cuisine", None) if isinstance(getattr(r, "cuisine", None), str) else None,
                         score_breakdown=explain(hybrid, scores, int(r.recipe_id)) if scores else {},
                     )
                     for r in picks.itertuples()

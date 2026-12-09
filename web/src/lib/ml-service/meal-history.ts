@@ -7,6 +7,7 @@
 // skipped, so older users simply start cold (popularity ranking).
 
 import type { SupabaseClient } from "@supabase/supabase-js"
+import { mealsForDate } from "../diet-plan"
 
 const MAX_HISTORY = 500
 
@@ -14,9 +15,10 @@ type PlanRow = { plan: unknown; created_at: string }
 type EatenRow = { date: string; meal_name: string | null }
 type PlanMeal = { name?: unknown; items?: Array<{ recipe_id?: unknown }> }
 
-function recipeIdsByMeal(plan: unknown): Map<string, number> {
+function recipeIdsByMeal(plan: unknown, date: string): Map<string, number> {
   const parsed = typeof plan === "string" ? safeParse(plan) : plan
-  const meals = (parsed as { diet_plan?: { meals?: PlanMeal[] } } | null)?.diet_plan?.meals
+  // Weekly plans have a different menu per weekday; older plans repeat one day.
+  const meals = mealsForDate(parsed as Parameters<typeof mealsForDate>[0], date) as PlanMeal[]
   const out = new Map<string, number>()
   if (!Array.isArray(meals)) return out
   for (const meal of meals) {
@@ -54,7 +56,7 @@ export async function likedRecipeIds(supabase: SupabaseClient, userId: string): 
     ])
     const plans = ((plansRes.data ?? []) as PlanRow[]).map((p) => ({
       day: String(p.created_at).slice(0, 10),
-      meals: recipeIdsByMeal(p.plan),
+      plan: p.plan,
     }))
     if (plans.length === 0) return []
 
@@ -68,7 +70,7 @@ export async function likedRecipeIds(supabase: SupabaseClient, userId: string): 
         if (p.day <= date) active = p
         else break
       }
-      const id = active?.meals.get(String(row.meal_name ?? "").trim().toLowerCase())
+      const id = active ? recipeIdsByMeal(active.plan, date).get(String(row.meal_name ?? "").trim().toLowerCase()) : undefined
       if (id && !seen.has(id)) {
         seen.add(id)
         ids.push(id)

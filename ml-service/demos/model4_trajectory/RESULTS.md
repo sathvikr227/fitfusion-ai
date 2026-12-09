@@ -1,5 +1,39 @@
 # Model 4 — results
 
+## Round 2 (served, 2026-11-21) — 12 runs instead of 4
+
+Numbers from `models/reports/trajectory_runs_round2.json`, log `outputs/training_log_round2.txt`.
+Plan: `PROTOCOL_ROUND2.md`, committed before training (`9e6131f`).
+
+**Change.** The Transformer also reads the 8 runs before the 4 input runs (12 positions, same
+features, same architecture). Labels, windows and the athlete split are round 1's. Windows need
+a complete previous window starting within 120 days: 1,054,771 of 1,091,424 (96.6%).
+
+| Test athletes (5,106; 158,411 windows) | Accuracy [95% CI] | Macro-F1 |
+|---|---|---|
+| **Round 2 Transformer, 12 runs** | **0.548** [0.546, 0.551] | 0.549 |
+| Round 1 Transformer as served, last 4 runs | 0.481 [0.478, 0.484] | 0.481 |
+| Gradient boosting, 12 runs | 0.539 [0.536, 0.541] | 0.538 |
+| Majority class | 0.334 | 0.167 |
+
+- Round 2 − round 1 as served: **+0.068 [+0.065, +0.070]**. Round 2 − gradient boosting: +0.010
+  [+0.008, +0.012].
+- Per class (precision / recall): improve 0.62 / 0.57, regress 0.55 / 0.57, plateau 0.49 / 0.51.
+- Best epoch 11 of 12 (validation macro-F1 0.549); the curve was flat from epoch 3.
+- **Why it works.** The label compares the next 4 runs with the last 4, so much of it is
+  regression to the mean. With only 4 runs the model cannot tell a slow patch from a runner's
+  normal pace; the 8 earlier runs supply that normal.
+- **Disclosed.** The test athletes are round 1's, already scored once by the round-1 model. The
+  round-2 model was not tuned on them. A smoke run (20k training windows, 1 epoch) scored only
+  validation athletes.
+
+**Decision (as pre-registered).** CI low of the gain = +0.065 > 0 → **served**. The endpoint uses
+round 2 when the last 12 sessions are valid runs whose first 8 start within 120 days of the last
+4, and round 1 otherwise (`sessions_used` says which). Next.js sends up to 12 run days
+(`run-sessions.ts`, 240 days of `cardio_logs`). **Slide target accuracy > 0.65: not met** (0.548).
+
+## Round 1
+
 All numbers come from `models/reports/trajectory_runs.json`, written by
 `training/train_trajectory_runs.py`. The protocol and serving rule were committed (`a2de032`,
 `PROTOCOL.md`) **before** any window was built or any model trained. The full console log is

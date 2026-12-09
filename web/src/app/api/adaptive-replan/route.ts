@@ -225,9 +225,14 @@ export async function POST(req: NextRequest) {
           ? "INCREASE intensity modestly (harder exercise variations; the app adds the extra sets and reps)"
           : "keep intensity similar"
 
-    const currentPlan = planRes.data.plan
-    const planJson =
-      typeof currentPlan === "string" ? currentPlan : JSON.stringify(currentPlan, null, 2)
+    // Only the workout_plan goes to the LLM, as compact JSON. The whole plan
+    // (weekly diet menu with recipes, previous ml_meta), pretty-printed, was
+    // ~21k tokens: Groq rejected it with 413 (8k tokens/minute on this tier)
+    // and every Weekly Check-In failed. The diet is merged back unchanged below.
+    const previousWorkoutPlan: PlanDay[] = Array.isArray(currentPlanParsed?.workout_plan)
+      ? currentPlanParsed.workout_plan
+      : []
+    const planJson = JSON.stringify(previousWorkoutPlan)
 
     const injuryDirective =
       flaggedGroups.length > 0
@@ -265,57 +270,68 @@ ${profile
 
 ADJUSTMENT DIRECTIVE: ${adjustmentDirection}${injuryDirective}${painDirective}
 
-CURRENT PLAN (JSON):
+CURRENT WORKOUT PLAN (JSON array of days):
 ${planJson}
 
-TASK: Modify the workout_plan section for next week based on the directive above.
+TASK: Modify this workout plan for next week based on the directive above.
 - Keep each exercise's sets and reps as they are; the app applies the volume change itself
 - If reducing: swap high-impact exercises for lower-impact alternatives
 - If increasing: you may swap in more challenging variations of the same movement
 - Keep the same overall structure (same number of days, same day names)
-- Keep diet_plan UNCHANGED
-- Return ONLY a single valid JSON object in the exact same format as the current plan
+- Return ONLY a single valid JSON object of the form {"workout_plan": [...]}, each day in the same format as above
 - Do NOT include any explanation, markdown, or text outside the JSON`
 
     // ── Call Groq ─────────────────────────────────────────────────────────────
-    const groq = getGroqClient()
-    const completion = await groq.chat.completions.create({
-      model: GROQ_MODEL,
-      messages: [
-        {
-          role: "system",
-          content:
-            "You are an expert fitness coach. You output ONLY valid JSON workout plans. No markdown, no explanations — only the JSON object.",
-        },
-        {
-          role: "user",
-          content: prompt,
-        },
-      ],
-      temperature: 0.4,
-      response_format: { type: "json_object" },
-      max_tokens: 4096,
-    })
+    // The LLM only swaps exercise variations; the ML decision is applied by the
+    // deterministic steps below. If Groq fails (rate limit, outage, bad JSON)
+    // the replan still runs on the current exercises instead of erroring.
+    let llmWorkoutPlan: PlanDay[] | null = null
+    let llmError: string | null = null
+    try {
+      const groq = getGroqClient()
+      const completion = await groq.chat.completions.create({
+        model: GROQ_MODEL,
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are an expert fitness coach. You output ONLY valid JSON workout plans. No markdown, no explanations — only the JSON object.",
+          },
+          {
+            role: "user",
+            content: prompt,
+          },
+        ],
+        temperature: 0.4,
+        response_format: { type: "json_object" },
+        max_tokens: 4096,
+      })
 
-    const rawContent = completion.choices[0]?.message?.content ?? ""
-    if (!rawContent.trim()) {
-      throw new Error("Groq returned an empty response")
-    }
+      const rawContent = completion.choices[0]?.message?.content ?? ""
+      if (!rawContent.trim()) {
+        throw new Error("Groq returned an empty response")
+      }
 
-    const jsonStr = extractJson(rawContent)
-    const newPlan = safeJsonParse(jsonStr)
-
-    if (!newPlan || typeof newPlan !== "object") {
-      throw new Error("Could not parse AI-generated plan as valid JSON")
+      const parsed = safeJsonParse(extractJson(rawContent))
+      const days = Array.isArray(parsed) ? parsed : parsed?.workout_plan
+      // Same number of days, each with an exercises array, or it is not used.
+      if (
+        Array.isArray(days) &&
+        days.length === previousWorkoutPlan.length &&
+        days.every((d: any) => d && typeof d === "object" && Array.isArray(d.exercises ?? []))
+      ) {
+        llmWorkoutPlan = days as PlanDay[]
+      } else {
+        throw new Error("AI response was not a workout plan with the same days")
+      }
+    } catch (llmErr: any) {
+      llmError = String(llmErr?.message ?? llmErr).slice(0, 300)
+      console.warn("[adaptive-replan] LLM step failed, applying the ML decision to the current plan:", llmError)
     }
 
     // ── Deterministic post-processing ─────────────────────────────────────────
     // The LLM is asked to honour the directives; these steps guarantee it.
-    let workoutPlan: PlanDay[] = Array.isArray(newPlan.workout_plan) ? newPlan.workout_plan : []
-
-    const previousWorkoutPlan: PlanDay[] = Array.isArray(currentPlanParsed?.workout_plan)
-      ? currentPlanParsed.workout_plan
-      : []
+    let workoutPlan: PlanDay[] = llmWorkoutPlan ?? previousWorkoutPlan.map((d) => ({ ...d }))
 
     workoutPlan = applyIntensityDelta(workoutPlan, decision.intensity_delta)
     // Backstop for the LLM ignoring "keep sets and reps": at most +1 set and
@@ -379,10 +395,16 @@ TASK: Modify the workout_plan section for next week based on the directive above
         removed_exercises: [...adjustment.removedExercises, ...painAdjustment.removedExercises],
         rest_day_added: adjustment.restDayAdded,
       },
+      llm: {
+        used: llmWorkoutPlan != null,
+        error: llmError,
+      },
     }
 
+    // Everything except workout_plan (diet, meta, fitness metrics) is carried
+    // over from the current plan untouched.
     const planToSave = {
-      ...newPlan,
+      ...(currentPlanParsed ?? {}),
       workout_plan: workoutPlan,
       ml_meta: mlMeta,
     }
@@ -459,6 +481,12 @@ TASK: Modify the workout_plan section for next week based on the directive above
         restDayAdded: adjustment.restDayAdded,
         streak,
         avgSleep,
+        modelVersions: {
+          injury: injury.model_version ?? null,
+          trajectory: trajectory?.model_version ?? null,
+          rl: decision.model_version ?? null,
+        },
+        overallInjuryRisk: injury.overall_risk ?? null,
         usedFallback: {
           injury: injuryResult.fromFallback,
           trajectory: sessions.length === 0 ? null : trajectoryFromFallback,

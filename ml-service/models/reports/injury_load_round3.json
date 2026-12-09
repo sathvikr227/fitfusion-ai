@@ -1,0 +1,560 @@
+{
+  "model": "injury_load_round3",
+  "trained_at": "2026-11-21T04:22:53+00:00",
+  "python": "3.12.10",
+  "artifact": "injury_load_round3.pkl",
+  "model_version": "injury-load-r3-v1",
+  "protocol": "demos/model3_injury/PROTOCOL_ROUND3.md (before any round-3 result)",
+  "dataset": {
+    "doi": "10.34894/UWU9PV",
+    "version": 2,
+    "licence": "CC0-1.0",
+    "file": "week_approach_maskedID_timeseries.csv",
+    "sha256": "261ba3a481f3428611cc175eac2b67749ee3d97980d81168af13bd9f932d5a31",
+    "funnel": {
+      "rows": 42798,
+      "athletes": 74,
+      "injury_days": 575,
+      "prevalence": 0.01344,
+      "athletes_with_injury": 61,
+      "min_days_between_injuries_same_athlete": 22,
+      "missing_values": 0
+    }
+  },
+  "baseline": {
+    "lag_days": 28,
+    "span_days": 365,
+    "min_values": 28
+  },
+  "leakage_screen": {
+    "univariate_auc": {
+      "sessions_w0": 0.5666,
+      "rest_days_w0": 0.4325,
+      "km_w0": 0.5364,
+      "max_km_day_w0": 0.5435,
+      "alt_hours_w0": 0.5128,
+      "strength_w0": 0.5837,
+      "sessions_w1": 0.5561,
+      "rest_days_w1": 0.4503,
+      "km_w1": 0.5285,
+      "max_km_day_w1": 0.5313,
+      "alt_hours_w1": 0.506,
+      "strength_w1": 0.5828,
+      "sessions_w2": 0.5267,
+      "rest_days_w2": 0.4696,
+      "km_w2": 0.5028,
+      "max_km_day_w2": 0.5084,
+      "alt_hours_w2": 0.5073,
+      "strength_w2": 0.5579,
+      "acwr_km": 0.5287,
+      "acwr_sessions": 0.5297,
+      "km_change_w01": 0.505,
+      "long_run_share_w0": 0.5313,
+      "base_sessions": 0.4866,
+      "base_rest_days": 0.5068,
+      "base_km": 0.4463,
+      "base_max_km_day": 0.4408,
+      "base_alt_hours": 0.506,
+      "base_strength": 0.5268,
+      "z_sessions_w0": 0.5768,
+      "z_rest_days_w0": 0.4236,
+      "z_km_w0": 0.5911,
+      "z_max_km_day_w0": 0.6051,
+      "z_alt_hours_w0": 0.5149,
+      "z_strength_w0": 0.5816,
+      "z_sessions_w1": 0.5764,
+      "z_rest_days_w1": 0.4389,
+      "z_km_w1": 0.5855,
+      "z_max_km_day_w1": 0.5926,
+      "z_alt_hours_w1": 0.5039,
+      "z_strength_w1": 0.5776,
+      "z_sessions_w2": 0.5429,
+      "z_rest_days_w2": 0.457,
+      "z_km_w2": 0.5507,
+      "z_max_km_day_w2": 0.558,
+      "z_alt_hours_w2": 0.5094,
+      "z_strength_w2": 0.5503
+    },
+    "most_separating": "z_max_km_day_w0",
+    "max_separation": 0.6051,
+    "rows_with_baseline": 38471,
+    "rows_without_baseline": 4327,
+    "injury_rate_with_baseline": 0.01378,
+    "injury_rate_without_baseline": 0.0104
+  },
+  "features": [
+    "sessions_w0",
+    "rest_days_w0",
+    "km_w0",
+    "max_km_day_w0",
+    "alt_hours_w0",
+    "strength_w0",
+    "sessions_w1",
+    "rest_days_w1",
+    "km_w1",
+    "max_km_day_w1",
+    "alt_hours_w1",
+    "strength_w1",
+    "sessions_w2",
+    "rest_days_w2",
+    "km_w2",
+    "max_km_day_w2",
+    "alt_hours_w2",
+    "strength_w2",
+    "acwr_km",
+    "acwr_sessions",
+    "km_change_w01",
+    "long_run_share_w0",
+    "base_sessions",
+    "base_rest_days",
+    "base_km",
+    "base_max_km_day",
+    "base_alt_hours",
+    "base_strength",
+    "z_sessions_w0",
+    "z_rest_days_w0",
+    "z_km_w0",
+    "z_max_km_day_w0",
+    "z_alt_hours_w0",
+    "z_strength_w0",
+    "z_sessions_w1",
+    "z_rest_days_w1",
+    "z_km_w1",
+    "z_max_km_day_w1",
+    "z_alt_hours_w1",
+    "z_strength_w1",
+    "z_sessions_w2",
+    "z_rest_days_w2",
+    "z_km_w2",
+    "z_max_km_day_w2",
+    "z_alt_hours_w2",
+    "z_strength_w2"
+  ],
+  "configs": [
+    "LR-C0.01",
+    "LR-C0.1",
+    "LR-C1.0",
+    "XGB-d1-n100",
+    "XGB-d1-n300",
+    "XGB-d2-n100",
+    "XGB-d2-n300",
+    "XGB-d3-n100",
+    "XGB-d3-n300",
+    "BAG-d2-n100",
+    "BAG-d3-n100"
+  ],
+  "outer_seeds": [
+    42,
+    43,
+    44,
+    45,
+    46
+  ],
+  "outer_fold_winners": [
+    {
+      "seed": 42,
+      "fold": 0,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6422,
+      "outer_auc": 0.6348
+    },
+    {
+      "seed": 42,
+      "fold": 1,
+      "winner": "LR-C0.1",
+      "inner_auc": 0.6418,
+      "outer_auc": 0.6122
+    },
+    {
+      "seed": 42,
+      "fold": 2,
+      "winner": "XGB-d1-n300",
+      "inner_auc": 0.6488,
+      "outer_auc": 0.5875
+    },
+    {
+      "seed": 42,
+      "fold": 3,
+      "winner": "XGB-d2-n100",
+      "inner_auc": 0.63,
+      "outer_auc": 0.6771
+    },
+    {
+      "seed": 42,
+      "fold": 4,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6231,
+      "outer_auc": 0.6267
+    },
+    {
+      "seed": 43,
+      "fold": 0,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6422,
+      "outer_auc": 0.6348
+    },
+    {
+      "seed": 43,
+      "fold": 1,
+      "winner": "LR-C0.1",
+      "inner_auc": 0.6373,
+      "outer_auc": 0.6167
+    },
+    {
+      "seed": 43,
+      "fold": 2,
+      "winner": "XGB-d1-n300",
+      "inner_auc": 0.6488,
+      "outer_auc": 0.5875
+    },
+    {
+      "seed": 43,
+      "fold": 3,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6377,
+      "outer_auc": 0.6693
+    },
+    {
+      "seed": 43,
+      "fold": 4,
+      "winner": "LR-C0.01",
+      "inner_auc": 0.6225,
+      "outer_auc": 0.6238
+    },
+    {
+      "seed": 44,
+      "fold": 0,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6422,
+      "outer_auc": 0.6348
+    },
+    {
+      "seed": 44,
+      "fold": 1,
+      "winner": "LR-C0.1",
+      "inner_auc": 0.6418,
+      "outer_auc": 0.6122
+    },
+    {
+      "seed": 44,
+      "fold": 2,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6528,
+      "outer_auc": 0.6079
+    },
+    {
+      "seed": 44,
+      "fold": 3,
+      "winner": "BAG-d2-n100",
+      "inner_auc": 0.6308,
+      "outer_auc": 0.673
+    },
+    {
+      "seed": 44,
+      "fold": 4,
+      "winner": "LR-C0.01",
+      "inner_auc": 0.6217,
+      "outer_auc": 0.6271
+    },
+    {
+      "seed": 45,
+      "fold": 0,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6422,
+      "outer_auc": 0.6348
+    },
+    {
+      "seed": 45,
+      "fold": 1,
+      "winner": "LR-C0.1",
+      "inner_auc": 0.6373,
+      "outer_auc": 0.6167
+    },
+    {
+      "seed": 45,
+      "fold": 2,
+      "winner": "XGB-d1-n300",
+      "inner_auc": 0.6522,
+      "outer_auc": 0.581
+    },
+    {
+      "seed": 45,
+      "fold": 3,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6359,
+      "outer_auc": 0.6689
+    },
+    {
+      "seed": 45,
+      "fold": 4,
+      "winner": "LR-C0.01",
+      "inner_auc": 0.6225,
+      "outer_auc": 0.6238
+    },
+    {
+      "seed": 46,
+      "fold": 0,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6422,
+      "outer_auc": 0.6348
+    },
+    {
+      "seed": 46,
+      "fold": 1,
+      "winner": "LR-C0.1",
+      "inner_auc": 0.6373,
+      "outer_auc": 0.6167
+    },
+    {
+      "seed": 46,
+      "fold": 2,
+      "winner": "XGB-d1-n300",
+      "inner_auc": 0.6522,
+      "outer_auc": 0.581
+    },
+    {
+      "seed": 46,
+      "fold": 3,
+      "winner": "XGB-d1-n100",
+      "inner_auc": 0.6359,
+      "outer_auc": 0.6689
+    },
+    {
+      "seed": 46,
+      "fold": 4,
+      "winner": "LR-C0.01",
+      "inner_auc": 0.6225,
+      "outer_auc": 0.6238
+    }
+  ],
+  "primary": {
+    "Candidate": {
+      "roc_auc": 0.6275,
+      "roc_auc_ci95": [
+        0.5949,
+        0.6567
+      ],
+      "pr_auc": 0.0197,
+      "per_repeat_pooled_auc": [
+        0.6268,
+        0.6255,
+        0.6305,
+        0.624,
+        0.624
+      ],
+      "brier": 0.01323,
+      "brier_prevalence_only": 0.01325,
+      "calibration": {
+        "slope": 0.951,
+        "intercept": -0.216
+      },
+      "elevated": {
+        "flag_rate": 0.1029,
+        "injury_rate_flagged": 0.02248,
+        "injury_rate_not_flagged": 0.0124,
+        "recall": 0.1722,
+        "lift": 1.813,
+        "lift_ci95": [
+          1.3473,
+          2.4012
+        ]
+      }
+    },
+    "Round2-served": {
+      "roc_auc": 0.6024,
+      "roc_auc_ci95": [
+        0.5693,
+        0.6329
+      ],
+      "pr_auc": 0.0179,
+      "per_repeat_pooled_auc": [
+        0.6062,
+        0.6009,
+        0.6043,
+        0.5994,
+        0.5994
+      ]
+    },
+    "Week0-LogReg": {
+      "roc_auc": 0.5952,
+      "roc_auc_ci95": [
+        0.5626,
+        0.627
+      ],
+      "pr_auc": 0.017,
+      "per_repeat_pooled_auc": [
+        0.5959,
+        0.5951,
+        0.5956,
+        0.5949,
+        0.5949
+      ]
+    },
+    "Rule-ACWR-km": {
+      "roc_auc": 0.5287,
+      "roc_auc_ci95": [
+        0.5078,
+        0.551
+      ],
+      "pr_auc": 0.0143
+    },
+    "Rule-sessions-w0": {
+      "roc_auc": 0.5666,
+      "roc_auc_ci95": [
+        0.5378,
+        0.5973
+      ],
+      "pr_auc": 0.0156
+    }
+  },
+  "auc_differences": {
+    "Candidate minus Round2-served": {
+      "difference": 0.0245,
+      "ci95": [
+        -0.0021,
+        0.0501
+      ]
+    },
+    "Candidate minus Week0-LogReg": {
+      "difference": 0.032,
+      "ci95": [
+        0.004,
+        0.0598
+      ]
+    },
+    "Candidate minus Rule-sessions-w0": {
+      "difference": 0.0595,
+      "ci95": [
+        0.025,
+        0.0957
+      ]
+    },
+    "Candidate minus Rule-ACWR-km": {
+      "difference": 0.0983,
+      "ci95": [
+        0.0581,
+        0.1359
+      ]
+    }
+  },
+  "rows_with_baseline": {
+    "rows": 38471,
+    "Candidate": {
+      "roc_auc": 0.6299,
+      "roc_auc_ci95": [
+        0.5968,
+        0.6601
+      ]
+    },
+    "Round2-served": {
+      "roc_auc": 0.6017,
+      "roc_auc_ci95": [
+        0.5682,
+        0.6322
+      ]
+    },
+    "Candidate minus Round2-served": {
+      "difference": 0.0277,
+      "ci95": [
+        0.0014,
+        0.0536
+      ]
+    }
+  },
+  "decision": {
+    "rule": "replace round 2 iff CI low of ROC-AUC > 0.55 and CI low of (candidate - round 2 as served) > 0",
+    "candidate_roc_auc": 0.6275,
+    "candidate_roc_auc_ci_low": 0.5949,
+    "difference_vs_round2_ci_low": -0.0021,
+    "serve": false
+  },
+  "secondary_round1_split": {
+    "winner": "XGB-d1-n100",
+    "test_athletes": 14,
+    "test_injuries": 118,
+    "roc_auc": 0.6602,
+    "roc_auc_ci95": [
+      0.5686,
+      0.726
+    ],
+    "round2_reference": 0.597
+  },
+  "final": {
+    "winner": "XGB-d1-n100",
+    "inner_aucs": {
+      "LR-C0.01": 0.6298,
+      "LR-C0.1": 0.6261,
+      "LR-C1.0": 0.6244,
+      "XGB-d1-n100": 0.64,
+      "XGB-d1-n300": 0.6325,
+      "XGB-d2-n100": 0.6354,
+      "XGB-d2-n300": 0.6222,
+      "XGB-d3-n100": 0.6254,
+      "XGB-d3-n300": 0.61,
+      "BAG-d2-n100": 0.6347,
+      "BAG-d3-n100": 0.6282
+    },
+    "platt": {
+      "a": 1.397770025778069,
+      "b": -4.273633443957313
+    },
+    "threshold_p90": 0.023383,
+    "prevalence": 0.013435,
+    "explanation": {
+      "kind": "mean |SHAP| (log-odds)",
+      "values": {
+        "z_max_km_day_w0": 0.15434,
+        "z_strength_w1": 0.0922,
+        "z_strength_w0": 0.08529,
+        "base_km": 0.06453,
+        "rest_days_w0": 0.05116,
+        "z_max_km_day_w1": 0.0328,
+        "sessions_w0": 0.03213,
+        "km_w1": 0.02248,
+        "base_max_km_day": 0.021,
+        "strength_w0": 0.00832,
+        "strength_w1": 0.00817,
+        "km_w0": 0.00719,
+        "acwr_sessions": 0.0056,
+        "base_alt_hours": 0.00507,
+        "long_run_share_w0": 0.00487,
+        "z_km_w1": 0.00485,
+        "z_rest_days_w1": 0.00381,
+        "max_km_day_w0": 0.00176,
+        "z_alt_hours_w0": 0.0,
+        "z_km_w2": 0.0,
+        "z_rest_days_w2": 0.0,
+        "z_sessions_w2": 0.0,
+        "z_strength_w2": 0.0,
+        "z_sessions_w1": 0.0,
+        "z_alt_hours_w1": 0.0,
+        "z_alt_hours_w2": 0.0,
+        "z_max_km_day_w2": 0.0,
+        "base_strength": 0.0,
+        "z_sessions_w0": 0.0,
+        "z_rest_days_w0": 0.0,
+        "alt_hours_w2": 0.0,
+        "strength_w2": 0.0,
+        "acwr_km": 0.0,
+        "km_change_w01": 0.0,
+        "base_rest_days": 0.0,
+        "base_sessions": 0.0,
+        "z_km_w0": 0.0,
+        "max_km_day_w2": 0.0,
+        "max_km_day_w1": 0.0,
+        "alt_hours_w1": 0.0,
+        "rest_days_w2": 0.0,
+        "sessions_w2": 0.0,
+        "km_w2": 0.0,
+        "alt_hours_w0": 0.0,
+        "rest_days_w1": 0.0,
+        "sessions_w1": 0.0
+      }
+    }
+  },
+  "figures": {
+    "curves": "injury_load_round3_roc_calibration.png",
+    "features": "injury_load_round3_features.png"
+  },
+  "runtime_seconds": 39041
+}

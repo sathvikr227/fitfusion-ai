@@ -136,3 +136,35 @@ def test_artifact_matches_report_and_is_deterministic():
 @needs_strava
 def test_strava_files_match_figshare_md5():
     data_strava.verify()
+
+
+# ── round 2: 12-run context (PROTOCOL_ROUND2.md) ──────────────────────────────
+
+@needs_artifact
+def test_twelve_runs_use_round_two_only_when_it_is_loaded():
+    from app.trajectory_runs import CONTEXT_SEQ_LEN
+
+    registry.load_all()
+    if not registry.trajectory_meta or not registry.trajectory_meta.get("serve"):
+        pytest.skip("round 1 not served")
+    saved = registry.trajectory_ctx_model, registry.trajectory_ctx_meta
+    try:
+        registry.trajectory_ctx_model = None
+        r = client.post("/predict/trajectory", json={"user_id": "u1", "sessions": [RUN] * 12}, headers=AUTH).json()
+        assert r["sessions_used"] == 4  # round 2 absent or not served: round 1 reads the last 4
+
+        registry.trajectory_ctx_model = RunTransformer(seq_len=CONTEXT_SEQ_LEN).eval()
+        registry.trajectory_ctx_meta = {**registry.trajectory_meta, "seq_len": CONTEXT_SEQ_LEN, "model_version": "ctx-test"}
+        r = client.post("/predict/trajectory", json={"user_id": "u1", "sessions": [RUN] * 12}, headers=AUTH).json()
+        assert r["sessions_used"] == 12 and r["model_version"] == "ctx-test"
+        assert sum(r["probs"].values()) == pytest.approx(1.0, abs=1e-3)
+
+        # 8 earlier runs starting more than 120 days before the last 4: round 1 answers
+        far = [{**RUN, "gap_days": 20}] * 8 + [RUN] * 4
+        r = client.post("/predict/trajectory", json={"user_id": "u1", "sessions": far}, headers=AUTH).json()
+        assert r["sessions_used"] == 4
+        # only 6 runs: round 1
+        r = client.post("/predict/trajectory", json={"user_id": "u1", "sessions": [RUN] * 6}, headers=AUTH).json()
+        assert r["sessions_used"] == 4
+    finally:
+        registry.trajectory_ctx_model, registry.trajectory_ctx_meta = saved

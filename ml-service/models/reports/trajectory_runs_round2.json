@@ -1,0 +1,365 @@
+{
+  "model": "trajectory_runs_round2",
+  "trained_at": "2026-11-21T04:25:35+00:00",
+  "python": "3.12.10",
+  "artifact": [
+    "trajectory_runs_round2.pt",
+    "trajectory_runs_round2_meta.json"
+  ],
+  "model_version": "trajectory-runs-transformer-r2-ctx12",
+  "protocol": "demos/model4_trajectory/PROTOCOL_ROUND2.md (9e6131f, before training)",
+  "dataset": {
+    "doi": "10.6084/m9.figshare.16620238",
+    "files_md5": {
+      "run_ww_2019_d.parquet": "e10b8ba19ec1340b14b90049f945c259",
+      "run_ww_2020_d.parquet": "35161d5a273f51aa82d05f12bf4e0a04"
+    },
+    "funnel": {
+      "athlete_days": 26617172,
+      "run_days": 9259153,
+      "athletes": 36412,
+      "run_days_after_cleaning": 9186630,
+      "athletes_after_cleaning": 36397
+    },
+    "round1_windows": 1091424,
+    "windows_with_context": 1054771
+  },
+  "label": {
+    "q1": -0.02229768275510846,
+    "q2": 0.02107158499194073,
+    "source": "round 1 (trajectory_runs_meta.json)"
+  },
+  "split": {
+    "train": {
+      "windows": 737702,
+      "athletes": 23865,
+      "class_counts": {
+        "REGRESS": 246622,
+        "PLATEAU": 246054,
+        "IMPROVE": 245026
+      }
+    },
+    "val": {
+      "windows": 158658,
+      "athletes": 5107,
+      "class_counts": {
+        "REGRESS": 53041,
+        "PLATEAU": 52863,
+        "IMPROVE": 52754
+      }
+    },
+    "test": {
+      "windows": 158411,
+      "athletes": 5106,
+      "class_counts": {
+        "REGRESS": 52866,
+        "PLATEAU": 53017,
+        "IMPROVE": 52528
+      }
+    }
+  },
+  "transformer": {
+    "config": {
+      "seq_len": 12,
+      "d_model": 32,
+      "heads": 4,
+      "layers": 2,
+      "epochs": 12,
+      "batch": 512,
+      "lr": 0.001,
+      "seed": 42
+    },
+    "history": [
+      {
+        "epoch": 1,
+        "train_loss": 0.9848,
+        "val_accuracy": 0.5409,
+        "val_macro_f1": 0.5398
+      },
+      {
+        "epoch": 2,
+        "train_loss": 0.9532,
+        "val_accuracy": 0.5409,
+        "val_macro_f1": 0.5393
+      },
+      {
+        "epoch": 3,
+        "train_loss": 0.9495,
+        "val_accuracy": 0.547,
+        "val_macro_f1": 0.5455
+      },
+      {
+        "epoch": 4,
+        "train_loss": 0.948,
+        "val_accuracy": 0.5471,
+        "val_macro_f1": 0.5477
+      },
+      {
+        "epoch": 5,
+        "train_loss": 0.9465,
+        "val_accuracy": 0.5441,
+        "val_macro_f1": 0.543
+      },
+      {
+        "epoch": 6,
+        "train_loss": 0.9457,
+        "val_accuracy": 0.5476,
+        "val_macro_f1": 0.546
+      },
+      {
+        "epoch": 7,
+        "train_loss": 0.9449,
+        "val_accuracy": 0.5441,
+        "val_macro_f1": 0.543
+      },
+      {
+        "epoch": 8,
+        "train_loss": 0.9445,
+        "val_accuracy": 0.5484,
+        "val_macro_f1": 0.5466
+      },
+      {
+        "epoch": 9,
+        "train_loss": 0.944,
+        "val_accuracy": 0.5495,
+        "val_macro_f1": 0.5467
+      },
+      {
+        "epoch": 10,
+        "train_loss": 0.9432,
+        "val_accuracy": 0.5492,
+        "val_macro_f1": 0.5472
+      },
+      {
+        "epoch": 11,
+        "train_loss": 0.943,
+        "val_accuracy": 0.5485,
+        "val_macro_f1": 0.5491
+      },
+      {
+        "epoch": 12,
+        "train_loss": 0.9428,
+        "val_accuracy": 0.5496,
+        "val_macro_f1": 0.5466
+      }
+    ]
+  },
+  "test": {
+    "Transformer-12 (round 2)": {
+      "accuracy": 0.5482,
+      "macro_f1": 0.5492,
+      "per_class": {
+        "REGRESS": {
+          "precision": 0.5491,
+          "recall": 0.5679
+        },
+        "PLATEAU": {
+          "precision": 0.4889,
+          "recall": 0.5108
+        },
+        "IMPROVE": {
+          "precision": 0.6152,
+          "recall": 0.5662
+        }
+      },
+      "confusion_matrix": [
+        [
+          30021,
+          14444,
+          8401
+        ],
+        [
+          15733,
+          27082,
+          10202
+        ],
+        [
+          8918,
+          13870,
+          29740
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.5456,
+          0.551
+        ],
+        "macro_f1": [
+          0.5466,
+          0.5519
+        ]
+      }
+    },
+    "Transformer-4 (round 1 served)": {
+      "accuracy": 0.4807,
+      "macro_f1": 0.4805,
+      "per_class": {
+        "REGRESS": {
+          "precision": 0.4673,
+          "recall": 0.4729
+        },
+        "PLATEAU": {
+          "precision": 0.4579,
+          "recall": 0.4388
+        },
+        "IMPROVE": {
+          "precision": 0.5155,
+          "recall": 0.531
+        }
+      },
+      "confusion_matrix": [
+        [
+          25001,
+          14552,
+          13313
+        ],
+        [
+          16849,
+          23265,
+          12903
+        ],
+        [
+          11646,
+          12992,
+          27890
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.4781,
+          0.4837
+        ],
+        "macro_f1": [
+          0.4777,
+          0.4834
+        ]
+      }
+    },
+    "Gradient boosting (12 runs)": {
+      "accuracy": 0.5385,
+      "macro_f1": 0.5381,
+      "per_class": {
+        "REGRESS": {
+          "precision": 0.5443,
+          "recall": 0.5286
+        },
+        "PLATEAU": {
+          "precision": 0.4905,
+          "recall": 0.4838
+        },
+        "IMPROVE": {
+          "precision": 0.5788,
+          "recall": 0.6035
+        }
+      },
+      "confusion_matrix": [
+        [
+          27943,
+          14252,
+          10671
+        ],
+        [
+          14970,
+          25652,
+          12395
+        ],
+        [
+          8429,
+          12397,
+          31702
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.5357,
+          0.5413
+        ],
+        "macro_f1": [
+          0.5353,
+          0.5409
+        ]
+      }
+    },
+    "Majority": {
+      "accuracy": 0.3337,
+      "macro_f1": 0.1668,
+      "per_class": {
+        "REGRESS": {
+          "precision": 0.3337,
+          "recall": 1.0
+        },
+        "PLATEAU": {
+          "precision": 0.0,
+          "recall": 0.0
+        },
+        "IMPROVE": {
+          "precision": 0.0,
+          "recall": 0.0
+        }
+      },
+      "confusion_matrix": [
+        [
+          52866,
+          0,
+          0
+        ],
+        [
+          53017,
+          0,
+          0
+        ],
+        [
+          52528,
+          0,
+          0
+        ]
+      ],
+      "ci95": {
+        "accuracy": [
+          0.3309,
+          0.3367
+        ],
+        "macro_f1": [
+          0.1657,
+          0.1679
+        ]
+      }
+    }
+  },
+  "accuracy_differences": {
+    "round 2 minus Transformer-4 (round 1 served)": {
+      "difference": 0.0675,
+      "ci95": [
+        0.0648,
+        0.0702
+      ]
+    },
+    "round 2 minus Gradient boosting (12 runs)": {
+      "difference": 0.0097,
+      "ci95": [
+        0.008,
+        0.0118
+      ]
+    },
+    "round 2 minus Majority": {
+      "difference": 0.2145,
+      "ci95": [
+        0.2107,
+        0.2184
+      ]
+    }
+  },
+  "decision": {
+    "rule": "serve iff CI low of (round-2 - round-1 served) test accuracy > 0",
+    "gain": {
+      "difference": 0.0675,
+      "ci95": [
+        0.0648,
+        0.0702
+      ]
+    },
+    "serve": true,
+    "slide_target_accuracy_over_0_65_met": false
+  },
+  "runtime_seconds": 9741
+}

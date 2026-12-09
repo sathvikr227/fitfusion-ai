@@ -84,7 +84,7 @@ function calcStreak(logs: SupplementLog[], supplementId: string): number {
   const check = new Date(today)
 
   for (let i = 0; i < 365; i++) {
-    const dateStr = check.toISOString().split("T")[0]
+    const dateStr = localDateStr(check)
     if (taken.includes(dateStr)) {
       streak++
       check.setDate(check.getDate() - 1)
@@ -102,7 +102,7 @@ function weeklyCompliance(logs: SupplementLog[], supplements: Supplement[]): num
   for (let i = 0; i < 7; i++) {
     const d = new Date(today)
     d.setDate(d.getDate() - i)
-    dates.push(d.toISOString().split("T")[0])
+    dates.push(localDateStr(d))
   }
   const possible = supplements.length * 7
   const taken = logs.filter(
@@ -156,7 +156,7 @@ export default function SupplementsPage() {
         .gte("date", (() => {
           const d = new Date()
           d.setDate(d.getDate() - 30)
-          return d.toISOString().split("T")[0]
+          return localDateStr(d)
         })())
         .order("date"),
     ])
@@ -296,7 +296,7 @@ export default function SupplementsPage() {
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 p-4 md:p-8">
+    <div className="">
       {/* Toast */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 rounded-2xl bg-slate-900 dark:bg-white px-5 py-3 text-sm font-medium text-white dark:text-slate-900 shadow-lg">

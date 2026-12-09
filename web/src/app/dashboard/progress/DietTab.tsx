@@ -1,5 +1,6 @@
 "use client"
 
+import { mealsForDate } from "../../../lib/diet-plan"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { ReactNode } from "react"
 import { supabase, authHeaders } from "../../../lib/supabase/client"
@@ -167,7 +168,7 @@ function normalizeAssignedDiet(raw: unknown): AssignedMeal[] {
 
   try {
     const parsed = typeof raw === "string" ? JSON.parse(raw) : raw
-    const meals = parsed?.diet_plan?.meals ?? parsed?.meals ?? []
+    const meals = parsed?.diet_plan ? mealsForDate(parsed) : parsed?.meals ?? []
     if (!Array.isArray(meals)) return []
 
     return meals.map((meal: any, index: number) => ({
@@ -281,6 +282,8 @@ export default function DietTab() {
   const [historyRows, setHistoryRows] = useState<MealLogRow[]>([])
   const [assignedDiet, setAssignedDiet] = useState<AssignedMeal[]>([])
   const [completedMealTypes, setCompletedMealTypes] = useState<Set<MealType>>(new Set())
+  // Macro targets saved on the profile (Dream Body), the same ones Home shows.
+  const [profileTargets, setProfileTargets] = useState<MacroTotals | null>(null)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
   const [analysisPreview, setAnalysisPreview] = useState<NutritionAnalysisResponse | null>(null)
@@ -303,7 +306,22 @@ export default function DietTab() {
         }
 
         setUserId(uid)
-        await Promise.all([loadAssignedDiet(uid), loadTodayDiet(uid, selectedDate)])
+        const loadProfileTargets = async () => {
+          const { data: prof } = await supabase
+            .from("profiles")
+            .select("calorie_target, protein_target, carbs_target, fat_target")
+            .eq("id", uid)
+            .maybeSingle()
+          if (prof) {
+            setProfileTargets({
+              calories: asNumber(prof.calorie_target),
+              protein: asNumber(prof.protein_target),
+              carbs: asNumber(prof.carbs_target),
+              fat: asNumber(prof.fat_target),
+            })
+          }
+        }
+        await Promise.all([loadAssignedDiet(uid), loadTodayDiet(uid, selectedDate), loadProfileTargets()])
       } catch (e: any) {
         setError(e?.message ?? "Failed to load diet tab.")
       } finally {
@@ -363,26 +381,54 @@ export default function DietTab() {
     )
   }, [assignedDiet])
 
+  // Same targets as Home: calories = today's plan meals (what the plan asks
+  // you to eat), macros = the profile targets, each falling back to the plan
+  // and then to a default. The old fixed floors (2000 kcal / 120 g) disagreed
+  // with Home.
   const targetTotals = useMemo(() => {
+    const pick = (...values: number[]) => values.find((v) => Number.isFinite(v) && v > 0) ?? 0
     return {
-      calories: Math.max(assignedTotals.calories, 2000),
-      protein: Math.max(assignedTotals.protein, 120),
-      carbs: Math.max(assignedTotals.carbs, 180),
-      fat: Math.max(assignedTotals.fat, 50),
+      calories: pick(assignedTotals.calories, profileTargets?.calories ?? 0, 2000),
+      protein: pick(profileTargets?.protein ?? 0, assignedTotals.protein, 120),
+      carbs: pick(profileTargets?.carbs ?? 0, assignedTotals.carbs, 180),
+      fat: pick(profileTargets?.fat ?? 0, assignedTotals.fat, 50),
     }
-  }, [assignedTotals])
+  }, [assignedTotals, profileTargets])
+
+  // What is actually logged for the day. meal_logs rows carry their own totals
+  // (Home and "Today's record" read them), and a row can exist without
+  // meal_items, so the row totals count too. Previously the card showed the
+  // *planned* calories as "Logged" whenever no items were found, and
+  // Completion read 0% next to "4 meal(s) completed".
+  const loggedTotals = useMemo(() => {
+    const rowTotals = historyRows.reduce<MacroTotals>(
+      (acc, row) => {
+        acc.calories += asNumber(row.total_calories)
+        acc.protein += asNumber(row.total_protein)
+        acc.carbs += asNumber(row.total_carbs)
+        acc.fat += asNumber(row.total_fat)
+        return acc
+      },
+      { calories: 0, protein: 0, carbs: 0, fat: 0 }
+    )
+    const saved = {
+      calories: Math.max(rowTotals.calories, totals.calories - pendingTotals.calories),
+      protein: Math.max(rowTotals.protein, totals.protein - pendingTotals.protein),
+      carbs: Math.max(rowTotals.carbs, totals.carbs - pendingTotals.carbs),
+      fat: Math.max(rowTotals.fat, totals.fat - pendingTotals.fat),
+    }
+    return {
+      calories: saved.calories + pendingTotals.calories,
+      protein: saved.protein + pendingTotals.protein,
+      carbs: saved.carbs + pendingTotals.carbs,
+      fat: saved.fat + pendingTotals.fat,
+    }
+  }, [historyRows, totals, pendingTotals])
 
   const completionPct = useMemo(() => {
     if (!targetTotals.calories) return 0
-    return Math.min(100, Math.round((totals.calories / targetTotals.calories) * 100))
-  }, [targetTotals.calories, totals.calories])
-
-  const plannedOrLoggedCalories =
-    assignedTotals.calories > 0 && totals.calories === 0 ? assignedTotals.calories : totals.calories
-  const plannedOrLoggedProtein =
-    assignedTotals.protein > 0 && totals.protein === 0 ? assignedTotals.protein : totals.protein
-  const plannedOrLoggedCarbs = assignedTotals.carbs > 0 && totals.carbs === 0 ? assignedTotals.carbs : totals.carbs
-  const plannedOrLoggedFat = assignedTotals.fat > 0 && totals.fat === 0 ? assignedTotals.fat : totals.fat
+    return Math.min(100, Math.round((loggedTotals.calories / targetTotals.calories) * 100))
+  }, [targetTotals.calories, loggedTotals.calories])
 
   const recentItems = [...mealItems].slice(0, 6)
 
@@ -742,15 +788,8 @@ export default function DietTab() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed")
       setMessage(`✓ Logged via voice: ${data.description} (${data.calories} kcal)`)
-      // Refresh history
-      const today = selectedDate
-      const histRes = await supabase
-        .from("meal_logs")
-        .select("*")
-        .eq("user_id", userId)
-        .eq("date", today)
-        .order("created_at", { ascending: false })
-      if (histRes.data) setHistoryRows(histRes.data as any)
+      // Refresh the day's logs and items so every card picks up the new entry.
+      await loadTodayDiet(userId, selectedDate)
     } catch (err: any) {
       setError(err.message || "Voice log failed")
     } finally {
@@ -1029,13 +1068,13 @@ export default function DietTab() {
           <div className="grid gap-3 sm:grid-cols-2 lg:min-w-[420px] lg:grid-cols-2">
             <StatCard
               title="Logged"
-              value={`${Math.round(plannedOrLoggedCalories)} kcal`}
+              value={`${Math.round(loggedTotals.calories)} kcal`}
               subtitle={`Target ${Math.round(targetTotals.calories)} kcal`}
               icon={<Flame className="h-5 w-5" />}
             />
             <StatCard
               title="Protein"
-              value={`${Math.round(plannedOrLoggedProtein)} g`}
+              value={`${Math.round(loggedTotals.protein)} g`}
               subtitle={`Target ${Math.round(targetTotals.protein)} g`}
               icon={<ClipboardList className="h-5 w-5" />}
             />
@@ -1300,8 +1339,8 @@ export default function DietTab() {
             </div>
 
             <div className="mt-4 space-y-4">
-              <ProgressBar value={totals.calories} target={targetTotals.calories} />
-              <ProgressBar value={totals.protein} target={targetTotals.protein} />
+              <ProgressBar value={loggedTotals.calories} target={targetTotals.calories} />
+              <ProgressBar value={loggedTotals.protein} target={targetTotals.protein} />
             </div>
 
             <div className="mt-5 flex flex-wrap gap-3">

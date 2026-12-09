@@ -1,5 +1,6 @@
 "use client"
 
+import Markdown from "../../../components/ui/Markdown"
 import { useEffect, useRef, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import { supabase } from "../../../lib/supabase/client"
@@ -46,7 +47,7 @@ function todayStr() {
 function daysAgoStr(n: number) {
   const d = new Date()
   d.setDate(d.getDate() - n)
-  return d.toISOString().split("T")[0]
+  return localDateStr(d)
 }
 
 function formatDate(iso: string) {
@@ -151,7 +152,7 @@ export default function AssistantPage() {
             i = 1
           }
           while (i <= 365) {
-            const d = checkDate.toISOString().split("T")[0]
+            const d = localDateStr(checkDate)
             if (workoutDatesSet.has(d)) {
               streak++
               checkDate.setDate(checkDate.getDate() - 1)
@@ -267,7 +268,7 @@ export default function AssistantPage() {
   // ── Loading skeleton ───────────────────────────────────────────────────────
   if (initializing) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-3">
           <Bot className="h-10 w-10 animate-pulse text-purple-500" />
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -280,7 +281,7 @@ export default function AssistantPage() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+    <div className="">
       <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
         {/* ── Header ── */}
         <div className="mb-6 flex items-center justify-between">
@@ -293,13 +294,10 @@ export default function AssistantPage() {
                 Personal AI Coach
               </h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Your data-driven fitness companion
+                Answers from your own plans and logs (RAG + LLM)
               </p>
             </div>
           </div>
-          <span className="hidden rounded-full bg-gradient-to-r from-purple-500 to-cyan-500 px-3 py-1 text-xs font-semibold text-white shadow-sm sm:inline-flex">
-            Powered by RAG + LLM
-          </span>
         </div>
 
         {/* ── Two-column layout ── */}
@@ -317,7 +315,7 @@ export default function AssistantPage() {
                   <div className="min-w-0">
                     <p className="text-xs text-slate-500 dark:text-slate-400">Goal</p>
                     <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
-                      {userStats.goal ?? "—"}
+                      {userStats.goal ? userStats.goal.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()) : "—"}
                     </p>
                   </div>
                 </li>
@@ -439,9 +437,11 @@ export default function AssistantPage() {
                               : "bg-white text-slate-800 dark:bg-slate-700/80 dark:text-slate-100"
                           }`}
                         >
-                          <p className="whitespace-pre-wrap break-words">
-                            {msg.content}
-                          </p>
+                          {msg.role === "assistant" ? (
+                            <Markdown text={msg.content} />
+                          ) : (
+                            <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                          )}
                           {msg.created_at && (
                             <p
                               className={`mt-1 text-right text-[10px] ${

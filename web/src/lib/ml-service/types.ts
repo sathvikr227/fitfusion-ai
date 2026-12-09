@@ -50,7 +50,7 @@ export type CalorieResponse = {
 }
 
 // ── 2. Meal recommender ──────────────────────────────────────────────────────
-export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack"
+export type MealSlot = "breakfast" | "lunch" | "dinner" | "snack" | "side"
 
 export type RecommendRequest = {
   meals: Array<{ slot: MealSlot; kcal_target: number; min_protein_g?: number }>
@@ -59,6 +59,11 @@ export type RecommendRequest = {
   exclude_recipe_ids?: number[]
   /** Food.com recipe IDs the user ate (plan meals marked eaten); drives the hybrid ranking. */
   liked_recipe_ids?: number[]
+  /** Preferred cuisine ("indian", ...): matching recipes rank first; not a filter. */
+  cuisine?: string | null
+  /** Recipes with <= 35% of energy from fat first. Opt-in: it costs ~39% Recall@10
+   *  (models/reports/meal_macro_balance.json). */
+  macro_balance?: boolean
   user_id?: string
 }
 
@@ -70,6 +75,13 @@ export type RecommendedRecipe = {
   minutes: number
   likes_last_year: number
   likes_all_time: number
+  /** Macros in grams and ingredients (catalog-v2); absent on older catalogs. */
+  carbs_g?: number | null
+  fat_g?: number | null
+  sugar_g?: number | null
+  sodium_mg?: number | null
+  ingredients?: string[]
+  cuisine?: string | null
   /** Weighted contribution of each hybrid signal (popularity, als, text). */
   score_breakdown?: Record<string, number>
 }

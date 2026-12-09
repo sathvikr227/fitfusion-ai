@@ -38,7 +38,7 @@ function getLast7Days(): string[] {
   for (let i = 6; i >= 0; i--) {
     const d = new Date()
     d.setDate(d.getDate() - i)
-    days.push(d.toISOString().split("T")[0])
+    days.push(localDateStr(d))
   }
   return days
 }

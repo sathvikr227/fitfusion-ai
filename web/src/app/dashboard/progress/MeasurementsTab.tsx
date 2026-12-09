@@ -117,6 +117,16 @@ export default function MeasurementsTab() {
 
   const saveMeasurements = async () => {
     if (!userId) { setStatus("Please log in first."); return }
+    // At least one measurement, each a plausible body circumference.
+    const filled = FIELDS.filter((f) => String(form[String(f.key)] ?? "").trim() !== "")
+    if (filled.length === 0) { setStatus("Enter at least one measurement."); return }
+    for (const f of filled) {
+      const v = Number(form[String(f.key)])
+      if (!Number.isFinite(v) || v < 10 || v > 250) {
+        setStatus(`${f.label} must be between 10 and 250 cm.`)
+        return
+      }
+    }
     setSaving(true)
     setStatus("")
     const payload: Record<string, any> = {

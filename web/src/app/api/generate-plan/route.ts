@@ -3,7 +3,7 @@ import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 
 import { recommend, recommendExercises } from "../../../lib/ml-service"
-import type { ExerciseFocus, ExerciseResponse, MealSlot, RecommendResponse } from "../../../lib/ml-service"
+import type { ExerciseFocus, ExerciseResponse, RecommendResponse } from "../../../lib/ml-service"
 import { dietaryRestrictionsFromProfile, injuryListFromProfile } from "../../../lib/ml-service/profile"
 import { likedRecipeIds } from "../../../lib/ml-service/meal-history"
 import {
@@ -12,8 +12,20 @@ import {
   painGroupsFromText,
 } from "../../../lib/ml-service/injury-rules"
 import { separateConsecutiveFocus } from "../../../lib/plan-structure"
-import { calorieTargets, type CalorieTargets } from "../../../lib/meal-targets"
+import { calorieTargets, clampMealsPerDay, type CalorieTargets } from "../../../lib/meal-targets"
 import { GROQ_MODEL } from "../../../lib/groq-model"
+import { WEEKDAYS, dayTotal, type DietDay, type DietMeal } from "../../../lib/diet-plan"
+import { buildWeeklyMenu, recipeTitle } from "../../../lib/weekly-menu"
+import {
+  enforceStrengthDay,
+  exercisesPerSession,
+  fitExerciseCount,
+  focusOfDayType,
+  isBodyweightStyle,
+  type PlanExercise,
+} from "../../../lib/workout-volume"
+import { calculateWorkoutCalories, estimateExerciseDurationMinutes } from "../../../lib/calories"
+import { exerciseTargetsGroup } from "../../../lib/ml-service/injury-rules"
 
 export const runtime = "nodejs"
 
@@ -196,7 +208,7 @@ function estimateBodyFatPercent(bmi: number, age: number, gender: string) {
 function getStatusFromBMI(bmi: number) {
   if (!Number.isFinite(bmi)) return "Unknown"
   if (bmi < 18.5) return "Underweight"
-  if (bmi < 25) return "Fit"
+  if (bmi < 25) return "Normal" // WHO category for BMI 18.5-24.9
   if (bmi < 30) return "Overweight"
   return "Obese"
 }
@@ -208,7 +220,7 @@ function getTargetBMI(status: string, goal: string) {
     return g.includes("muscle") ? 22.0 : 21.0
   }
 
-  if (status === "Fit") {
+  if (status === "Normal") {
     if (g.includes("muscle")) return 23.5
     if (g.includes("fat") || g.includes("lose")) return 22.0
     return 22.5
@@ -235,7 +247,7 @@ function getTargetBodyFatPercent(status: string, goal: string, gender: string) {
 
   if (isMale) {
     if (status === "Underweight") return 14
-    if (status === "Fit") {
+    if (status === "Normal") {
       if (g.includes("muscle")) return 13
       if (g.includes("fat") || g.includes("lose")) return 11
       return 12
@@ -254,7 +266,7 @@ function getTargetBodyFatPercent(status: string, goal: string, gender: string) {
   }
 
   if (status === "Underweight") return 22
-  if (status === "Fit") {
+  if (status === "Normal") {
     if (g.includes("muscle")) return 21
     if (g.includes("fat") || g.includes("lose")) return 19
     return 20
@@ -481,6 +493,8 @@ function normalizeMeal(meal: any, index: number) {
       food: String(item?.food ?? item?.name ?? "Food item"),
       calories: numOrNull(item?.calories),
       protein: numOrNull(item?.protein),
+      carbs: numOrNull(item?.carbs),
+      fat: numOrNull(item?.fat),
     }))
 
     return {
@@ -543,11 +557,22 @@ function normalizeWorkoutDay(day: any, index: number) {
 }
 
 function normalizePlan(plan: any) {
+  const rawDays = Array.isArray(plan?.diet_plan?.days) ? plan.diet_plan.days : []
+  const days: DietDay[] = rawDays
+    .filter((d: any) => Array.isArray(d?.meals) && d.meals.length > 0)
+    .slice(0, 7)
+    .map((d: any, i: number) => {
+      const dayMeals = d.meals.map((meal: any, index: number) => normalizeMeal(meal, index))
+      return { day: WEEKDAYS[i], meals: dayMeals, daily_total_calories: dayTotal(dayMeals) }
+    })
+
   const rawDietMeals = plan?.diet_plan?.meals ?? plan?.meals ?? []
 
-  const meals = Array.isArray(rawDietMeals)
-    ? rawDietMeals.map((meal: any, index: number) => normalizeMeal(meal, index))
-    : []
+  const meals = days.length > 0
+    ? days[0].meals
+    : Array.isArray(rawDietMeals)
+      ? rawDietMeals.map((meal: any, index: number) => normalizeMeal(meal, index))
+      : []
 
   const rawWorkout = plan?.workout_plan ?? plan?.workouts ?? []
 
@@ -555,13 +580,15 @@ function normalizePlan(plan: any) {
     ? rawWorkout.map((day: any, index: number) => normalizeWorkoutDay(day, index))
     : []
 
-  const daily_total_calories =
-    numOrNull(plan?.diet_plan?.daily_total_calories) ??
-    meals.reduce((sum: number, meal: any) => sum + (Number(meal.total_calories) || 0), 0)
+  const daily_total_calories = days.length > 0
+    ? Math.round(days.reduce((s, d) => s + (d.daily_total_calories ?? 0), 0) / days.length)
+    : numOrNull(plan?.diet_plan?.daily_total_calories) ??
+      meals.reduce((sum: number, meal: any) => sum + (Number(meal.total_calories) || 0), 0)
 
   return {
     diet_plan: {
       meals,
+      ...(days.length > 0 ? { days } : {}),
       daily_total_calories,
     },
     workout_plan,
@@ -615,22 +642,6 @@ function enforceWeeklyStructure(plan: any, restDays: number, intensity: "low" | 
   }
 }
 
-const SLOT_LABEL: Record<MealSlot, string> = {
-  breakfast: "Breakfast",
-  lunch: "Lunch",
-  dinner: "Dinner",
-  snack: "Snack",
-}
-
-function titleCase(text: string) {
-  return text.replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
-function sameDish(a: unknown, b: unknown) {
-  const clean = (v: unknown) => String(v ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
-  return clean(a) !== "" && clean(a) === clean(b)
-}
-
 function hasRecipes(rec: RecommendResponse | null): boolean {
   return Boolean(rec && rec.meals.some((m) => m.recipes.length > 0))
 }
@@ -640,8 +651,11 @@ function hasRecipes(rec: RecommendResponse | null): boolean {
  * meal, the real recipes it may choose from. Food.com recipes carry nutrition
  * per serving, so the plan's numbers stop being invented.
  */
+// Recommender exercises kept per strength day; the rest are standard lifts.
+const MAX_RECOMMENDED_PER_DAY = 3
+
 // Session types the exercise recommender is asked about for every plan.
-const EXERCISE_FOCUSES: ExerciseFocus[] = ["push", "pull", "legs", "core"]
+const EXERCISE_FOCUSES: ExerciseFocus[] = ["push", "pull", "legs", "upper", "lower", "core", "full_body"]
 
 /**
  * Model 2b output for the prompt: per session type, exercises already filtered
@@ -656,7 +670,12 @@ function buildExerciseSeed(options: ExerciseResponse[]): string {
   for (const o of usable) {
     lines.push(`${o.focus.toUpperCase()}: ${o.recommendations.map((r) => r.name).join("; ")}`)
   }
-  lines.push("Prefer these exercises when building matching days. Do not add exercises that load an injured area.")
+  lines.push(
+    "Use these as a pool for variety, not a script: take AT MOST 3 of them per day. Each workout day must be built around 2-3 foundational, " +
+      "well-known movements for its focus (e.g. squat, deadlift/RDL, lunge, bench/press, row, pull-up/pulldown, " +
+      "overhead press, push-up), then accessories. Skip plyometric or balance drills on strength days, and skip " +
+      "anything that is unusual or technically risky for this user's level. Do not add exercises that load an injured area."
+  )
   return lines.join("\n")
 }
 
@@ -666,27 +685,15 @@ function buildMealSeed(targets: CalorieTargets | null, rec: RecommendResponse | 
   const lines = [
     "DAILY CALORIE TARGET (Mifflin-St Jeor BMR x activity factor, adjusted for goal)",
     `- Target: ${targets.daily} kcal/day (BMR ${targets.bmr}, maintenance ${targets.tdee}).`,
-    `- Per meal: ${targets.meals.map((m) => `${SLOT_LABEL[m.slot]} ~${m.kcal_target} kcal`).join(", ")}.`,
+    `- Per meal: ${targets.meals.map((m) => `${m.label}${m.role === "side" ? " side" : ""} ~${m.kcal_target} kcal`).join(", ")}.`,
   ]
 
   if (rec && hasRecipes(rec)) {
     lines.push(
       "",
-      "MEAL OPTIONS — real recipes with nutrition per serving, already filtered for this user's dietary restrictions:"
-    )
-    for (const meal of rec.meals) {
-      if (meal.recipes.length === 0) continue
-      lines.push(`${SLOT_LABEL[meal.slot]}:`)
-      for (const r of meal.recipes) {
-        lines.push(`  - "${titleCase(r.name)}" — ${Math.round(r.kcal)} kcal, ${r.protein_g} g protein`)
-      }
-    }
-    lines.push(
-      "",
       "DIET PLAN RULES:",
-      '- diet_plan.meals must be exactly: "Breakfast", "Lunch", "Dinner", "Snack", in that order.',
-      "- Each meal has ONE item: pick one recipe from that meal's options and copy its name, calories and protein exactly.",
-      "- daily_total_calories is the sum of the four meals."
+      "- The weekly menu is built automatically from FitFusion's meal recommender (real recipes, already filtered for this " +
+        'user\'s dietary restrictions). Return "diet_plan": {"meals": []} and spend your effort on the workout plan.'
     )
   } else if (rec?.unsupported_restrictions.length) {
     lines.push(
@@ -699,51 +706,91 @@ function buildMealSeed(targets: CalorieTargets | null, rec: RecommendResponse | 
 }
 
 /**
- * Guarantees the diet plan uses the recommended recipes. A meal whose item is
- * one of its slot's options keeps the LLM's choice; anything else is replaced
- * by the most popular option. Nutrition always comes from the recipe, never
- * from the LLM.
+ * Diet instructions when the LLM writes the meals itself (no recipe options):
+ * a different menu for each of the 7 days, with the user's meal count.
  */
-function enforceRecipeMeals(plan: any, rec: RecommendResponse | null) {
-  if (!rec || !hasRecipes(rec)) return { plan, replaced: 0, kept: 0 }
+function buildWrittenDietRules(targets: CalorieTargets | null, mealsPerDay: number, cuisine: string | null): string {
+  const labels = targets
+    ? Array.from(new Set(targets.meals.map((m) => m.label)))
+    : ["Breakfast", "Lunch", "Dinner", "Snack", "Snack 2", "Snack 3"].slice(0, mealsPerDay)
+  return [
+    "WEEKLY DIET RULES:",
+    '- diet_plan.days must have 7 entries, Monday to Sunday, each {"day": "Monday", "meals": [...]}.',
+    `- Every day has exactly ${labels.length} meals named: ${labels.map((l) => `"${l}"`).join(", ")}, in that order.`,
+    '- Each meal has 2-4 food items with realistic portions in the name (e.g. "2 boiled eggs", "1 cup cooked oats"); for every item give calories, protein, carbs and fat (grams).',
+    ...(cuisine ? [`- Cuisine preference: ${cuisine.replace(/_/g, " ")}. Most meals should be ${cuisine.replace(/_/g, " ")} dishes.`] : []),
+    "- Vary the menu: no main dish appears on more than 2 days of the week.",
+    targets
+      ? `- Each day totals about ${targets.daily} kcal.`
+      : "- Keep each day's calories appropriate for the goal.",
+    "- Also return diet_plan.meals = Monday's meals.",
+  ].join("\n")
+}
 
-  const llmMeals: any[] = Array.isArray(plan?.diet_plan?.meals) ? plan.diet_plan.meals : []
-  let replaced = 0
-  let kept = 0
+type RecipeOption = {
+  food: string
+  calories: number
+  protein: number
+  carbs: number | null
+  fat: number | null
+  sugar: number | null
+  sodium_mg: number | null
+  ingredients: string[]
+  cuisine: string | null
+  role: "main" | "side"
+  recipe_id: number
+  minutes: number | null
+}
 
-  const meals = rec.meals.map((slotRec) => {
-    const label = SLOT_LABEL[slotRec.slot]
-    const llmMeal = llmMeals.find((m) => String(m?.name ?? "").toLowerCase().includes(slotRec.slot))
-    if (slotRec.recipes.length === 0) {
-      return llmMeal ?? { name: label, items: [], total_calories: 0 }
+/**
+ * A different recipe for every meal on every day of the week. Each meal slot
+ * rotates through its own recommended recipes (distinct across slots, from
+ * the recommender), so the week repeats a dish only when fewer than 7 recipes
+ * passed the filters. Nutrition always comes from the recipe.
+ */
+function buildRecipeWeek(rec: RecommendResponse, targets: CalorieTargets) {
+  const slots = targets.meals.map((t, i) => ({
+    label: t.label,
+    role: t.role ?? "main",
+    options: (rec.meals[i]?.recipes ?? []).map(
+      (r): RecipeOption => ({
+        food: recipeTitle(r.name),
+        calories: Math.round(r.kcal),
+        protein: r.protein_g,
+        carbs: r.carbs_g ?? null,
+        fat: r.fat_g ?? null,
+        sugar: r.sugar_g ?? null,
+        sodium_mg: r.sodium_mg ?? null,
+        ingredients: r.ingredients ?? [],
+        cuisine: r.cuisine ?? null,
+        role: t.role ?? "main",
+        recipe_id: r.recipe_id,
+        minutes: r.minutes ?? null,
+      })
+    ),
+  }))
+  const menu = buildWeeklyMenu(slots.map((s, i) => ({ label: s.label, kcalTarget: targets.meals[i].kcal_target, options: s.options })))
+  const days: DietDay[] = WEEKDAYS.map((day, d) => {
+    // A main and its side arrive as two consecutive meals with the same name:
+    // serve them as one meal with two items.
+    const meals: DietMeal[] = []
+    for (const m of menu[d] as DietMeal[]) {
+      const last = meals[meals.length - 1]
+      if (last && last.name === m.name) {
+        last.items = [...last.items, ...m.items]
+        last.total_calories = (Number(last.total_calories) || 0) + (Number(m.total_calories) || 0)
+      } else {
+        meals.push({ ...m, items: [...m.items] })
+      }
     }
-
-    const chosenName = llmMeal?.items?.[0]?.food
-    const matched = slotRec.recipes.find((r) => sameDish(r.name, chosenName))
-    const recipe = matched ?? slotRec.recipes[0]
-    if (matched) kept += 1
-    else replaced += 1
-
-    return {
-      name: label,
-      items: [
-        {
-          food: titleCase(recipe.name),
-          calories: Math.round(recipe.kcal),
-          protein: recipe.protein_g,
-          recipe_id: recipe.recipe_id,
-        },
-      ],
-      total_calories: Math.round(recipe.kcal),
-    }
+    return { day, meals, daily_total_calories: dayTotal(meals) }
   })
-
-  const daily_total_calories = meals.reduce((sum: number, m: any) => sum + (Number(m.total_calories) || 0), 0)
-  return {
-    plan: { ...plan, diet_plan: { ...plan.diet_plan, meals, daily_total_calories } },
-    replaced,
-    kept,
-  }
+  const distinct = new Set(days.flatMap((d) => d.meals.flatMap((m) => m.items.map((i) => i.recipe_id)))).size
+  // Every recommended main per meal (and side, under "<meal> side"), so the
+  // plan page can offer swaps.
+  const options: Record<string, RecipeOption[]> = {}
+  for (const s of slots) options[s.role === "side" ? `${s.label} side` : s.label] = s.options
+  return { days, distinct, options }
 }
 
 /** Muscle groups the profile's injury text names, e.g. "mild knee pain" -> knee. */
@@ -767,7 +814,8 @@ function buildPrompt(
   restDays: number,
   metrics: JsonValue,
   difficultyBoost = false,
-  recommenderSeed = ""
+  recommenderSeed = "",
+  exerciseCount = 6
 ) {
   const training = getTrainingIntensity(profile)
   const workoutDays = 7 - restDays
@@ -839,7 +887,9 @@ Use EXACTLY this schema:
           {
             "food": "Food name",
             "calories": 400,
-            "protein": 25
+            "protein": 25,
+            "carbs": 45,
+            "fat": 12
           }
         ],
         "total_calories": 400
@@ -879,7 +929,8 @@ ${
     : `- EXACTLY ${restDays} rest days must exist.`
 }
 
-- Meals must include breakfast, lunch, dinner, and at least one snack if appropriate
+- Every workout day must have EXACTLY ${exerciseCount} exercises (on cardio/conditioning days, count intervals or drills as exercises)
+- Order exercises compound first, then accessories, then core or a finisher
 - Calories and protein must be numbers
 - Keep the plan realistic and balanced
 - Make the response valid JSON only
@@ -888,7 +939,7 @@ ${difficultyBoost ? `ADAPTIVE DIFFICULTY UPGRADE:
 The user has completed 75%+ of their assigned workouts over the last 2 weeks. Increase workout intensity noticeably:
 - Add 1 extra set to each strength exercise
 - Increase reps by 2-3 per set
-- Add 1 new challenging compound exercise per workout day
+- Swap 1-2 exercises per day for harder variations (keep the exercise count unchanged)
 - Reduce rest time between sets (suggest 60-90s instead of 2min)
 - Increase estimated_calories_burned by 15-20%
 Keep the plan safe and injury-free. Just make it more challenging overall.
@@ -977,14 +1028,46 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Profile not found" }, { status: 404 })
     }
 
+    // The latest weigh-in beats the onboarding weight: profiles.weight was
+    // never updated by weight logs, so targets used a months-old number.
+    const latestWeight = await supabase
+      .from("weight_logs")
+      .select("weight")
+      .eq("user_id", userId)
+      .order("date", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const loggedKg = Number(latestWeight.data?.weight)
+    if (Number.isFinite(loggedKg) && loggedKg > 0) profile = { ...profile, weight: loggedKg }
+
     const restDays = getRestDays(profile, body)
     const metrics = calculateFitnessMetrics(profile)
     const training = getTrainingIntensity(profile)
     const difficultyBoost = body?.difficultyBoost === true
 
-    // ── Stage 2: calorie target + recommended recipes, before the LLaMA call ──
-    // If the ML service is unavailable the recipes are empty and the plan is
-    // written from the calorie target alone.
+    // Plan size: chosen on the Plan page, else the previous plan's choice,
+    // else derived from the profile (4 meals; exercises from workout time).
+    const previous = await supabase
+      .from("workout_plans")
+      .select("plan")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    const previousPrefs = (previous.data?.plan as JsonValue | null)?.meta?.preferences ?? {}
+    const mealsPerDay = clampMealsPerDay(body?.mealsPerDay ?? previousPrefs?.meals_per_day ?? 4)
+    // Cuisine preference ("indian", ...): a ranking preference for recipes and
+    // an instruction for LLM-written menus. "any" clears it.
+    const rawCuisine = body?.cuisine !== undefined ? body.cuisine : previousPrefs?.cuisine ?? null
+    const cuisine = typeof rawCuisine === "string" && /^[a-z_]{2,24}$/.test(rawCuisine) && rawCuisine !== "any" ? rawCuisine : null
+    // Lower-fat recipes first (opt-in; off by default per PROTOCOL_MACRO_BALANCE.md).
+    const macroBalance = (typeof body?.macroBalance === "boolean" ? body.macroBalance : previousPrefs?.macro_balance) === true
+    const exerciseChoice = body?.exercisesPerSession ?? previousPrefs?.exercises_per_session ?? null
+    const exerciseCount = exercisesPerSession(training.workoutMinutes, exerciseChoice)
+
+    // ── Stage 2: calorie target + recommended recipes, before the LLM call ──
+    // If the ML service is unavailable the recipes are empty and the LLM writes
+    // the weekly menu from the calorie target alone.
     const targets = calorieTargets({
       age: toNumber(profile.age, 0) || null,
       heightCm: parseHeightCm(profile.height),
@@ -992,6 +1075,8 @@ export async function POST(req: Request) {
       gender: profile?.gender ?? profile?.sex,
       activityLevel: profile?.activity_level,
       goal: profile?.goal,
+      mealsPerDay,
+      withSides: true,
     })
 
     let recommendation: RecommendResponse | null = null
@@ -999,10 +1084,13 @@ export async function POST(req: Request) {
     if (targets) {
       const recResult = await recommend({
         user_id: userId,
-        meals: targets.meals,
+        meals: targets.meals.map(({ slot, kcal_target, min_protein_g }) => ({ slot, kcal_target, min_protein_g })),
+        cuisine,
+        macro_balance: macroBalance,
         dietary_restrictions: dietaryRestrictionsFromProfile(profile),
         liked_recipe_ids: await likedRecipeIds(supabase, userId),
-        per_meal: 5,
+        // One recipe per weekday plus a few spares to swap in.
+        per_meal: 10,
       })
       recommendation = recResult.data
       recommendationFromFallback = recResult.fromFallback
@@ -1010,6 +1098,7 @@ export async function POST(req: Request) {
         console.warn(`[generate-plan] meal recommender fallback: ${recResult.reason}`)
       }
     }
+    const recipeWeek = targets && recommendation && hasRecipes(recommendation) ? buildRecipeWeek(recommendation, targets) : null
 
     // ── Stage 2b: exercise options per session type (content-based) ──────────
     const exerciseResults = await Promise.all(
@@ -1020,7 +1109,7 @@ export async function POST(req: Request) {
           training_style: profile?.training_style ?? undefined,
           activity_level: profile?.activity_level ?? undefined,
           injuries: profilePainGroups(profile),
-          k: 5,
+          k: 10,
         })
       )
     )
@@ -1035,14 +1124,21 @@ export async function POST(req: Request) {
       restDays,
       metrics,
       difficultyBoost,
-      [buildMealSeed(targets, recommendation), buildExerciseSeed(exerciseOptions)].filter(Boolean).join("\n\n")
+      [
+        buildMealSeed(targets, recommendation),
+        recipeWeek ? "" : buildWrittenDietRules(targets, mealsPerDay, cuisine),
+        buildExerciseSeed(exerciseOptions),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      exerciseCount
     )
 
     const response = await groq.chat.completions.create({
       model: GROQ_MODEL,
       messages: [{ role: "user", content: prompt }],
       temperature: 0.35,
-      max_tokens: 8000,
+      max_tokens: 12000,
       response_format: { type: "json_object" },
     })
 
@@ -1059,15 +1155,83 @@ export async function POST(req: Request) {
     // injury is ongoing, not this week's news.
     const painGroups = profilePainGroups(profile)
     const injuryStrip = applyInjuryAdjustments(weekly.workout_plan, painGroups, { addRestDay: false })
-    const structured = {
-      ...weekly,
-      workout_plan: separateConsecutiveFocus(injuryStrip.workoutPlan),
-    }
-    const mealEnforcement = enforceRecipeMeals(structured, recommendation)
-    const planCore = mealEnforcement.plan
+
+    // Every workout day gets exactly `exerciseCount` exercises: extras are
+    // trimmed, gaps (including ones the injury filter left) are filled from
+    // the recommender's picks for that focus, then a built-in library — never
+    // with an exercise that loads an injured area.
+    const planWeightKg = parseWeightKg(profile.weight) ?? 70
+    const bodyweight = isBodyweightStyle(profile?.training_style)
+    const optionsByFocus = Object.fromEntries(exerciseOptions.map((o) => [o.focus, o.recommendations.map((r) => r.name)]))
+    // Top-ups use only the recommender's strength picks: plyometric and
+    // stretching drills made "Lower" days read like a warm-up.
+    const strengthByFocus = Object.fromEntries(
+      exerciseOptions.map((o) => [o.focus, o.recommendations.filter((r) => !r.category || r.category === "strength").map((r) => r.name)])
+    )
+    const isBlocked = (name: string) => painGroups.some((g) => exerciseTargetsGroup(name, g))
+    // Recommender metadata by name, so drills the LLM copied can be recognised.
+    const categoryByName = new Map(
+      exerciseOptions.flatMap((o) => o.recommendations.map((r) => [r.name.trim().toLowerCase(), r.category ?? null] as const))
+    )
+    let exercisesAdded = 0
+    const focusSeen: Record<string, number> = {}
+    const sized = injuryStrip.workoutPlan.map((day: any) => {
+      if (isRestDay(day)) return day
+      const before = Array.isArray(day.exercises) ? day.exercises.length : 0
+      const focus = focusOfDayType(day.type)
+      const preferred = focus === "cardio" ? [] : strengthByFocus[focus === "full" ? "full_body" : focus] ?? []
+      const cleaned = enforceStrengthDay((day.exercises ?? []) as PlanExercise[], {
+        dayType: day.type,
+        bodyweight,
+        isBlocked,
+        categoryOf: (name) => categoryByName.get(name.trim().toLowerCase()) ?? null,
+      })
+      // At most 3 recommender picks per strength day: they add variety, but
+      // a whole session of them read like a random list (Guillotine Bench
+      // Press, Kipping Muscle Up). The rest are standard exercises.
+      const strengthDay = !["cardio", "core"].includes(focus)
+      let fromRecommender = 0
+      const capped = strengthDay
+        ? cleaned.filter((e) => !categoryByName.has(String(e.name).trim().toLowerCase()) || ++fromRecommender <= MAX_RECOMMENDED_PER_DAY)
+        : cleaned
+      const exercises = fitExerciseCount(capped, exerciseCount, {
+        dayType: day.type,
+        preferred: strengthDay ? [] : preferred,
+        bodyweight,
+        isBlocked,
+        rotate: (focusSeen[focus] = (focusSeen[focus] ?? -1) + 1),
+      })
+      exercisesAdded += Math.max(0, exercises.length - before)
+      // Burn from the exercises themselves (MET x weight x minutes), the same
+      // formula "Modify with AI" uses, so longer sessions show a larger burn.
+      const burn = exercises.reduce(
+        (sum, ex) => sum + calculateWorkoutCalories(planWeightKg, estimateExerciseDurationMinutes(ex as any), String(ex.name)),
+        0
+      )
+      return { ...day, exercises, estimated_calories_burned: Math.max(50, Math.round(burn)) }
+    })
+
+    const workoutPlan = separateConsecutiveFocus(sized)
+    const diet = recipeWeek
+      ? {
+          meals: recipeWeek.days[0].meals,
+          days: recipeWeek.days,
+          options: recipeWeek.options,
+          meals_per_day: mealsPerDay,
+          daily_total_calories: Math.round(
+            recipeWeek.days.reduce((s, d) => s + (d.daily_total_calories ?? 0), 0) / recipeWeek.days.length
+          ),
+          daily_calorie_target: targets?.daily ?? null,
+        }
+      : {
+          ...weekly.diet_plan,
+          meals_per_day: mealsPerDay,
+          daily_calorie_target: targets?.daily ?? null,
+        }
 
     const plan = {
-      ...planCore,
+      diet_plan: diet,
+      workout_plan: workoutPlan,
       fitness_metrics: metrics,
       meta: {
         rest_days: restDays,
@@ -1079,10 +1243,18 @@ export async function POST(req: Request) {
         injuries: training.injuries,
         injury_groups: painGroups,
         removed_for_injury: injuryStrip.removedExercises,
+        preferences: {
+          meals_per_day: mealsPerDay,
+          exercises_per_session: exerciseChoice === null ? null : exerciseCount,
+          cuisine: cuisine ?? "any",
+          macro_balance: macroBalance,
+        },
+        exercises_per_session: exerciseCount,
+        exercises_added_to_reach_count: exercisesAdded,
         exercise_recommender: {
           from_fallback: exerciseFromFallback,
           model_version: exerciseOptions[0]?.model_version ?? null,
-          options: Object.fromEntries(exerciseOptions.map((o) => [o.focus, o.recommendations.map((r) => r.name)])),
+          options: optionsByFocus,
         },
         meal_recommender: {
           daily_calorie_target: targets?.daily ?? null,
@@ -1096,8 +1268,8 @@ export async function POST(req: Request) {
           applied_restrictions: recommendation?.applied_restrictions ?? [],
           unsupported_restrictions: recommendation?.unsupported_restrictions ?? [],
           reason: recommendation?.reason ?? (targets ? null : "age, height or weight missing"),
-          meals_kept_from_llm: mealEnforcement.kept,
-          meals_replaced_with_top_recipe: mealEnforcement.replaced,
+          menu_source: recipeWeek ? "recommended_recipes" : "llm_written",
+          distinct_recipes_in_week: recipeWeek?.distinct ?? null,
         },
       },
     }

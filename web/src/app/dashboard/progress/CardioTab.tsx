@@ -12,6 +12,7 @@ import {
   ResponsiveContainer,
 } from "recharts"
 import { localDateStr } from "../../../lib/dates"
+import { rangeError } from "../../../lib/validation"
 
 type CardioLog = {
   id: string
@@ -40,6 +41,13 @@ const MET: Record<string, number> = {
 // Steady aerobic activities, where average heart rate tracks energy use. The
 // heart-rate estimate was validated on cycling and treadmill walking/running;
 // interval work and "Other" keep the MET estimate.
+// Upper bound on average speed per activity (km/h), well above elite pace, so
+// only typos are rejected.
+const MAX_SPEED_KMH: Record<string, number> = {
+  Running: 25, Walking: 10, Hiking: 10, Cycling: 60, Swimming: 8,
+  Rowing: 25, Elliptical: 30, "Stair Climber": 15, "Jump Rope": 20, HIIT: 30, Other: 60,
+}
+
 const HEART_RATE_ACTIVITIES = new Set([
   "Running", "Walking", "Cycling", "Swimming", "Rowing", "Elliptical", "Hiking", "Stair Climber",
 ])
@@ -80,7 +88,7 @@ function getLast7Days() {
   for (let i = 6; i >= 0; i--) {
     const d = new Date()
     d.setDate(d.getDate() - i)
-    days.push(d.toISOString().split("T")[0])
+    days.push(localDateStr(d))
   }
   return days
 }
@@ -93,7 +101,7 @@ function dayLabel(dateStr: string) {
 function startOfWeek() {
   const d = new Date()
   d.setDate(d.getDate() - d.getDay())
-  return d.toISOString().split("T")[0]
+  return localDateStr(d)
 }
 
 export default function CardioTab() {
@@ -227,11 +235,27 @@ export default function CardioTab() {
     if (!userId) { setStatus("Please log in first."); return }
     const dur = parseFloat(duration)
     if (!isFinite(dur) || dur <= 0) { setStatus("Please enter a valid duration."); return }
+    if (dur > 600) { setStatus("Duration must be 600 minutes (10 hours) or less."); return }
+    const dist = parseFloat(distance)
+    const hr = parseFloat(heartRate)
+    const hrError = rangeError("heartRate", heartRate)
+    if (hrError) { setStatus(hrError); return }
+    // Reject impossible speeds (a typo like 145 km in 30 min = 290 km/h would
+    // also corrupt the running-trajectory model's pace input).
+    if (isFinite(dist) && dist > 0) {
+      const maxKmh = MAX_SPEED_KMH[activity] ?? 40
+      const kmh = dist / (dur / 60)
+      if (kmh > maxKmh) {
+        setStatus(
+          `${dist} km in ${dur} min is ${kmh.toFixed(0)} km/h, which is not realistic for ${activity.toLowerCase()} ` +
+            `(max ${maxKmh} km/h). Please check the distance and duration.`
+        )
+        return
+      }
+    }
     setSaving(true)
     setStatus("")
     setFactors([])
-    const dist = parseFloat(distance)
-    const hr = parseFloat(heartRate)
 
     const estimate = isFinite(hr) && hr > 0 ? await fetchHeartRateEstimate(dur, hr) : null
     const useHeartRate = estimate?.method === "heart_rate"

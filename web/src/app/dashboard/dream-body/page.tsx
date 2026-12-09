@@ -329,7 +329,7 @@ export default function DreamBodyPage() {
     "w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-3 text-sm text-slate-900 dark:text-white placeholder-slate-400 outline-none focus:border-purple-400 transition"
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-8 md:px-8">
+    <div className="">
       <div className="mx-auto max-w-4xl space-y-8">
 
         {/* Header */}

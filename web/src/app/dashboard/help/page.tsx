@@ -295,7 +295,7 @@ export default function HelpPage() {
   const inactiveCard = "bg-slate-100 text-slate-700 dark:text-slate-300 hover:bg-slate-200";
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 text-slate-900 dark:text-white md:px-0">
+    <main className="text-slate-900 dark:text-white">
       <div className="mx-auto max-w-6xl space-y-6">
         <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/85 p-6 shadow-sm backdrop-blur-xl md:p-8">
           <div className="mb-4 flex flex-wrap items-center gap-3">
@@ -416,10 +416,19 @@ export default function HelpPage() {
                   <p className="text-sm font-semibold text-slate-700 dark:text-slate-300">What you get</p>
                 </div>
                 <ul className="space-y-2 text-sm text-slate-600 dark:text-slate-400">
-                  <li>• Clear step-by-step instructions</li>
-                  <li>• YouTube search link for demo videos</li>
-                  <li>• Body-part searches like chest, core, upper chest, and lower chest return exercise lists</li>
-                  <li>• Tap any workout card to open that exact exercise</li>
+                  {mode === "diet" ? (
+                    <>
+                      <li>• Ingredient list for the dish</li>
+                      <li>• Clear step-by-step instructions</li>
+                      <li>• YouTube search link for a recipe video</li>
+                    </>
+                  ) : (
+                    <>
+                      <li>• Form guidance and target muscles</li>
+                      <li>• Body-part searches like chest, core, upper chest, and lower chest return exercise lists</li>
+                      <li>• Tap any workout card to open that exact exercise</li>
+                    </>
+                  )}
                 </ul>
               </div>
             </div>

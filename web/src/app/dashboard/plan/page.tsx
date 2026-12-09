@@ -6,6 +6,9 @@ import { supabase } from "../../../lib/supabase/client"
 import { toast } from "../../../components/Toast"
 import { localDateStr, parseDbTimestamp } from "../../../lib/dates"
 import { isRestDay } from "../../../lib/plan-structure"
+import { averageDailyCalories, dayTotal, dietDays } from "../../../lib/diet-plan"
+import { dishWords } from "../../../lib/weekly-menu"
+import PlanTabs, { type MealOption } from "./PlanTabs"
 
 type DietItem = {
   food: string
@@ -35,9 +38,13 @@ type WorkoutDay = {
 type StructuredPlan = {
   diet_plan?: {
     meals?: Meal[]
+    days?: Array<{ day: string; meals: Meal[]; daily_total_calories?: number | null }>
+    options?: Record<string, MealOption[]>
+    meals_per_day?: number
     daily_total_calories?: number | null
   }
   workout_plan?: WorkoutDay[]
+  meta?: { preferences?: { meals_per_day?: number; exercises_per_session?: number | null; cuisine?: string; macro_balance?: boolean }; exercises_per_session?: number }
 }
 
 type PlanHistoryItem = {
@@ -87,11 +94,6 @@ function parsePlanContent(value: unknown): StructuredPlan | null {
 function asNumber(value: unknown) {
   const n = Number(value)
   return Number.isFinite(n) ? n : 0
-}
-
-function getDietMealTotal(meal: Meal) {
-  if (typeof meal.total_calories === "number") return meal.total_calories
-  return (meal.items || []).reduce((sum, item) => sum + asNumber(item.calories), 0)
 }
 
 function getWorkoutDayBurn(day: WorkoutDay) {
@@ -182,15 +184,19 @@ export default function PlanPage() {
   const [userId, setUserId] = useState<string | null>(null)
   const [completionRate, setCompletionRate] = useState<number | null>(null)
   const [upgradingDifficulty, setUpgradingDifficulty] = useState(false)
+  const [planId, setPlanId] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  // Plan size for the next regenerate; seeded from the current plan.
+  const [mealsPerDay, setMealsPerDay] = useState(4)
+  const [exerciseChoice, setExerciseChoice] = useState<string>("auto")
+  const [cuisine, setCuisine] = useState<string>("any")
+  const [macroBalance, setMacroBalance] = useState(false)
 
   // Workout execution tracking
   const [executionMap, setExecutionMap] = useState<Record<string, ExecutionRecord>>({})
-  const [savingExercise, setSavingExercise] = useState<string | null>(null)
-  const [expandedExercise, setExpandedExercise] = useState<string | null>(null)
 
   // Meal execution tracking
   const [mealExecutions, setMealExecutions] = useState<Record<string, MealExecutionRecord>>({})
-  const [savingMeal, setSavingMeal] = useState<string | null>(null)
 
   // Grocery list
   type GroceryItem = { name: string; qty: string }
@@ -209,16 +215,24 @@ export default function PlanPage() {
     return parsed
   }, [planContent])
 
-  const workoutDays = plan?.workout_plan ?? []
-  const dietMeals = plan?.diet_plan?.meals ?? []
+  const workoutDays = useMemo(() => plan?.workout_plan ?? [], [plan])
+  const dietMeals = useMemo(() => plan?.diet_plan?.meals ?? [], [plan])
 
   const totalDietCalories = useMemo(() => {
     if (!plan) return 0
-    if (typeof plan.diet_plan?.daily_total_calories === "number") {
-      return plan.diet_plan.daily_total_calories
-    }
-    return dietMeals.reduce((sum, meal) => sum + getDietMealTotal(meal), 0)
-  }, [plan, dietMeals])
+    return averageDailyCalories(plan)
+  }, [plan])
+
+  useEffect(() => {
+    if (!plan) return
+    const prefs = plan.meta?.preferences
+    const perDay = Number(prefs?.meals_per_day ?? plan.diet_plan?.meals_per_day ?? dietMeals.length)
+    if (perDay >= 3 && perDay <= 6) setMealsPerDay(perDay)
+    const ex = prefs?.exercises_per_session
+    setExerciseChoice(typeof ex === "number" && ex >= 3 && ex <= 10 ? String(ex) : "auto")
+    setCuisine(typeof prefs?.cuisine === "string" ? prefs.cuisine : "any")
+    setMacroBalance(prefs?.macro_balance === true)
+  }, [plan, dietMeals.length])
 
   const totalWorkoutBurn = useMemo(() => {
     if (!plan) return 0
@@ -267,7 +281,6 @@ export default function PlanPage() {
     return todayExercises.filter((ex) => executionMap[ex.name]?.done).length
   }, [todayExercises, executionMap])
 
-  const allDone = todayExercises.length > 0 && doneCount === todayExercises.length
 
   // Load today's execution state from Supabase whenever userId is set
   useEffect(() => {
@@ -310,7 +323,7 @@ export default function PlanPage() {
     const name = exercise.name
     const current = executionMap[name]
     const nextCompleted = !current?.done
-    setSavingExercise(name)
+    setBusyKey(`ex:${name}`)
 
     const today = todayDateStr()
     const { error } = await supabase.from("workout_execution").upsert(
@@ -334,14 +347,15 @@ export default function PlanPage() {
       }))
     }
 
-    setSavingExercise(null)
+    else toast.error("Couldn't save — try again.")
+    setBusyKey(null)
   }
 
   const toggleMealEaten = async (mealName: string) => {
     if (!userId) return
     const current = mealExecutions[mealName]
     const nextEaten = !current?.eaten
-    setSavingMeal(mealName)
+    setBusyKey(`meal:${mealName}`)
 
     const today = todayDateStr()
     const { error } = await supabase.from("meal_execution").upsert(
@@ -361,8 +375,68 @@ export default function PlanPage() {
       }))
     }
 
-    setSavingMeal(null)
+    else toast.error("Couldn't save — try again.")
+    setBusyKey(null)
   }
+
+  // Replace one day's meal with the next recommended recipe for that meal that
+  // is not already on the menu this week. Saved in place on the current plan.
+  const swapMeal = async (dayIndex: number, mealName: string) => {
+    if (!plan || !userId) return
+    const options = plan.diet_plan?.options?.[mealName] ?? []
+    if (options.length < 2) return
+    const days = dietDays(plan).map((d) => ({ ...d, meals: d.meals.map((m) => ({ ...m })) }))
+    const meal = days[dayIndex].meals.find((m) => m.name === mealName)
+    if (!meal) return
+    // Swap replaces the main dish only; a side dish stays.
+    const mainAt = Math.max(0, (meal.items ?? []).findIndex((i) => i.role !== "side"))
+    const currentId = meal.items?.[mainAt]?.recipe_id
+    const onMenu = new Set(days.flatMap((d) => d.meals.filter((m) => m.name === mealName).map((m) => m.items?.[0]?.recipe_id)))
+    const start = Math.max(0, options.findIndex((o) => o.recipe_id === currentId))
+    // Prefer a different kind of dish (not waffles -> waffles) that is not on
+    // this week's menu and shares no dish word with the day's other meals.
+    const dayWords = new Set(days[dayIndex].meals.flatMap((m) => dishWords(m.items?.[0]?.food ?? "")))
+    const rotated = options.map((_, k) => options[(start + 1 + k) % options.length]).filter((o) => o.recipe_id !== currentId)
+    const fresh = (o: MealOption) => !onMenu.has(o.recipe_id)
+    const different = (o: MealOption) => !dishWords(o.food).some((w) => dayWords.has(w))
+    const next =
+      rotated.find((o) => fresh(o) && different(o)) ?? rotated.find(fresh) ?? rotated.find(different) ?? rotated[0]
+    if (!next) return
+    meal.items = (meal.items ?? []).map((item, i) => (i === mainAt ? { ...next, calories: next.calories ?? 0 } : item))
+    meal.total_calories = meal.items.reduce((s, i) => s + (Number(i.calories) || 0), 0)
+    for (const d of days) d.daily_total_calories = dayTotal(d.meals)
+
+    const updated = {
+      ...plan,
+      diet_plan: {
+        ...plan.diet_plan,
+        days,
+        meals: days[0].meals,
+        daily_total_calories: Math.round(days.reduce((s, d) => s + (d.daily_total_calories ?? 0), 0) / 7),
+      },
+    }
+    setBusyKey(`swap:${dayIndex}:${mealName}`)
+    setPlanContent(updated)
+    let saved = false
+    if (planId) {
+      const { data, error } = await supabase.from("workout_plans").update({ plan: updated }).eq("id", planId).select("id")
+      saved = !error && Array.isArray(data) && data.length > 0
+    }
+    if (!saved) {
+      const { data, error } = await supabase.from("workout_plans").insert({ user_id: userId, plan: updated }).select("id").maybeSingle()
+      saved = !error
+      if (data?.id) setPlanId(data.id)
+    }
+    if (!saved) toast.error("Swap shown but not saved — try again.")
+    setBusyKey(null)
+  }
+
+  const sizeBody = () => ({
+    mealsPerDay,
+    exercisesPerSession: exerciseChoice === "auto" ? null : Number(exerciseChoice),
+    cuisine,
+    macroBalance,
+  })
 
   useEffect(() => {
     const load = async () => {
@@ -405,6 +479,7 @@ export default function PlanPage() {
         .maybeSingle()
 
       if (latestPlan?.plan) setPlanContent(latestPlan.plan)
+      if (latestPlan?.id) setPlanId(latestPlan.id)
 
       const { data: allPlans } = await supabase
         .from("workout_plans")
@@ -423,11 +498,17 @@ export default function PlanPage() {
         .select("date, is_assigned")
         .eq("user_id", user.id)
         .eq("is_assigned", true)
-        .gte("date", since14.toISOString().split("T")[0])
+        .gte("date", localDateStr(since14))
 
       if (recentLogs && recentLogs.length > 0) {
         const uniqueDays = new Set(recentLogs.map((r: any) => r.date)).size
-        setCompletionRate(Math.round((uniqueDays / 14) * 100))
+        // Planned workout days in 14 days, not 14 calendar days: rest days
+        // are not missed workouts.
+        let planObj: any = latestPlan?.plan
+        if (typeof planObj === "string") { try { planObj = JSON.parse(planObj) } catch { planObj = null } }
+        const weekDays: any[] = Array.isArray(planObj?.workout_plan) ? planObj.workout_plan : []
+        const activePerWeek = weekDays.filter((d) => !isRestDay(d)).length || 7
+        setCompletionRate(Math.min(100, Math.round((uniqueDays / (activePerWeek * 2)) * 100)))
       } else {
         setCompletionRate(0)
       }
@@ -479,10 +560,12 @@ export default function PlanPage() {
         } = await supabase.auth.getUser()
 
         if (user) {
-          const { error } = await supabase.from("workout_plans").insert({
-            user_id: user.id,
-            plan: nextPlan,
-          })
+          const { data: inserted, error } = await supabase
+            .from("workout_plans")
+            .insert({ user_id: user.id, plan: nextPlan })
+            .select("id")
+            .maybeSingle()
+          if (inserted?.id) setPlanId(inserted.id)
 
           if (error) {
             console.error("Error saving plan:", error.message)
@@ -563,7 +646,7 @@ export default function PlanPage() {
     doc.setFontSize(8)
     doc.text("Generated by FitFusion AI · fitfusion.app", W / 2, H - 12, { align: "center" })
 
-    doc.save(`fitfusion-grocery-${new Date().toISOString().split("T")[0]}.pdf`)
+    doc.save(`fitfusion-grocery-${localDateStr()}.pdf`)
   }
 
   const generateGroceryList = async () => {
@@ -606,6 +689,7 @@ export default function PlanPage() {
       .limit(8)
     if (plans && plans.length > 0) {
       setPlanContent(plans[0].plan)
+      setPlanId(plans[0].id)
       setHistory(plans as PlanHistoryItem[])
     }
   }
@@ -624,7 +708,7 @@ export default function PlanPage() {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${session?.access_token ?? ""}`,
         },
-        body: JSON.stringify({ userId: user.id, difficultyBoost: true }),
+        body: JSON.stringify({ userId: user.id, difficultyBoost: true, ...sizeBody() }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error || "Failed to upgrade plan")
@@ -662,6 +746,7 @@ export default function PlanPage() {
         },
         body: JSON.stringify({
           userId: user.id,
+          ...sizeBody(),
         }),
       })
 
@@ -682,7 +767,7 @@ export default function PlanPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 flex items-center justify-center text-slate-900 dark:text-white">
+      <div className="flex items-center justify-center text-slate-900 dark:text-white min-h-[60vh]">
         Loading...
       </div>
     )
@@ -692,13 +777,9 @@ export default function PlanPage() {
   const dietDailyTotal = hasStructuredPlan ? totalDietCalories : 0
   const workoutTotal = hasStructuredPlan ? totalWorkoutBurn : 0
   const netLabel = dailyNetCalories !== null ? `${dailyNetCalories} kcal` : "--"
-  const progressPct =
-    todayExercises.length > 0
-      ? Math.round((doneCount / todayExercises.length) * 100)
-      : 0
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-6 py-8 text-slate-900 dark:text-white md:px-10">
+    <div className="text-slate-900 dark:text-white">
       <div className="mx-auto max-w-7xl space-y-8">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">
@@ -712,14 +793,14 @@ export default function PlanPage() {
         {/* ── Stats cards ── */}
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-            <p className="text-sm text-slate-500 dark:text-slate-400">Diet Total</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Avg Daily Intake</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight">
               {dietDailyTotal} kcal
             </h2>
           </div>
 
           <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-            <p className="text-sm text-slate-500 dark:text-slate-400">Workout Burn</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Weekly Workout Burn</p>
             <h2 className="mt-2 text-3xl font-bold tracking-tight">
               {workoutTotal} kcal
             </h2>
@@ -748,164 +829,28 @@ export default function PlanPage() {
 
         <div className="grid gap-6 xl:grid-cols-12">
           <div className="space-y-6 xl:col-span-8">
-            {/* Two side-by-side cards only once there is room (cramped at ~1,050 px). */}
-            <div className="grid gap-6 2xl:grid-cols-2">
-              {/* Workout Plan */}
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-                <div className="mb-5 flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Workout Plan</h2>
-                  <span className="rounded-full bg-cyan-50 px-3 py-1 text-xs font-medium text-cyan-700">
-                    {workoutTotal} kcal burn
-                  </span>
-                </div>
-
-                {workoutDays.length > 0 ? (
-                  <div className="space-y-4">
-                    {workoutDays.map((day, index) => (
-                      <div
-                        key={`${day.day}-${index}`}
-                        className="rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-4"
-                      >
-                        <div className="mb-3 flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-base font-semibold">
-                              {day.day}
-                              {day.type ? ` — ${day.type}` : ""}
-                            </p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">
-                              Estimated session burn
-                            </p>
-                          </div>
-
-                          <div className="rounded-full bg-cyan-100 px-3 py-1 text-xs font-semibold text-cyan-800">
-                            {getWorkoutDayBurn(day)} kcal
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          {day.exercises?.length ? (
-                            day.exercises.map((exercise, exIndex) => (
-                              <div
-                                key={`${exercise.name}-${exIndex}`}
-                                className="rounded-xl bg-white dark:bg-slate-700 px-3 py-2 text-sm"
-                              >
-                                <div className="flex items-center justify-between gap-4">
-                                  <button
-                                    type="button"
-                                    onClick={() => setExpandedExercise(expandedExercise === `${day.day}-${exercise.name}` ? null : `${day.day}-${exercise.name}`)}
-                                    className="font-medium text-slate-900 dark:text-white hover:text-purple-600 dark:hover:text-purple-400 transition-colors text-left"
-                                  >
-                                    {exercise.name}
-                                    <span className="ml-1 text-xs text-slate-400 dark:text-slate-500 font-normal">
-                                      {expandedExercise === `${day.day}-${exercise.name}` ? "▲" : "▼"}
-                                    </span>
-                                  </button>
-                                  <span className="text-slate-500 dark:text-slate-400 shrink-0">
-                                    {exercise.sets ? `${exercise.sets} sets` : "--"}{" "}
-                                    {exercise.reps ? `× ${exercise.reps} reps` : ""}
-                                  </span>
-                                </div>
-                                {expandedExercise === `${day.day}-${exercise.name}` && (
-                                  <p className="mt-1.5 text-xs text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-900/30 rounded-xl px-3 py-2 leading-relaxed">
-                                    💡 {getExerciseTip(exercise.name)}
-                                  </p>
-                                )}
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-sm text-slate-500 dark:text-slate-400">
-                              No exercises listed.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : legacyText ? (
-                  <pre className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    {legacyText}
-                  </pre>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-6 text-sm text-slate-500 dark:text-slate-400">
-                    No workout plan found.
-                  </div>
-                )}
+            {hasStructuredPlan && (workoutDays.length > 0 || dietMeals.length > 0) ? (
+              <PlanTabs
+                plan={plan}
+                workoutDays={workoutDays}
+                mealOptions={plan?.diet_plan?.options ?? {}}
+                doneExercises={Object.fromEntries(Object.entries(executionMap).map(([k, v]) => [k, Boolean(v.done)]))}
+                eatenMeals={Object.fromEntries(Object.entries(mealExecutions).map(([k, v]) => [k, Boolean(v.eaten)]))}
+                busyKey={busyKey}
+                onToggleExercise={(name) => toggleExerciseDone({ name })}
+                onToggleMeal={toggleMealEaten}
+                onSwapMeal={swapMeal}
+                getExerciseTip={getExerciseTip}
+              />
+            ) : legacyText ? (
+              <pre className="whitespace-pre-wrap rounded-3xl border border-slate-200 bg-white p-6 text-sm leading-relaxed text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {legacyText}
+              </pre>
+            ) : (
+              <div className="rounded-3xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400">
+                No plan yet. Click &quot;Regenerate Plan&quot; below to create your weekly workouts and meals.
               </div>
-
-              {/* Diet Plan */}
-              <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
-                <div className="mb-5 flex items-center justify-between gap-3">
-                  <h2 className="text-xl font-semibold">Diet Plan</h2>
-                  <span className="rounded-full bg-purple-50 px-3 py-1 text-xs font-medium text-purple-700">
-                    {dietDailyTotal} kcal total
-                  </span>
-                </div>
-
-                {dietMeals.length > 0 ? (
-                  <div className="space-y-4">
-                    {dietMeals.map((meal, index) => (
-                      <div
-                        key={`${meal.name}-${index}`}
-                        className="rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-4"
-                      >
-                        <div className="mb-3 flex items-start justify-between gap-3">
-                          <div>
-                            <p className="text-base font-semibold">{meal.name}</p>
-                            <p className="text-xs text-slate-500 dark:text-slate-400">Meal breakdown</p>
-                          </div>
-
-                          <div className="rounded-full bg-purple-100 px-3 py-1 text-xs font-semibold text-purple-800">
-                            {getDietMealTotal(meal)} kcal
-                          </div>
-                        </div>
-
-                        <div className="space-y-2">
-                          {meal.items?.length ? (
-                            meal.items.map((item, itemIndex) => (
-                              <div
-                                key={`${item.food}-${itemIndex}`}
-                                className="grid grid-cols-[1fr_auto_auto] items-center gap-3 rounded-xl bg-white dark:bg-slate-700 px-3 py-2 text-sm"
-                              >
-                                <span className="font-medium text-slate-900 dark:text-white">
-                                  {item.food}
-                                </span>
-                                <span className="text-slate-500 dark:text-slate-400">
-                                  {item.protein !== undefined && item.protein !== null
-                                    ? `${item.protein}g protein`
-                                    : ""}
-                                </span>
-                                <span className="font-semibold text-slate-700 dark:text-slate-300">
-                                  {asNumber(item.calories)} kcal
-                                </span>
-                              </div>
-                            ))
-                          ) : (
-                            <p className="text-sm text-slate-500 dark:text-slate-400">
-                              No food items listed.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-
-                    <div className="rounded-2xl border border-purple-100 bg-purple-50 p-4">
-                      <p className="text-sm text-slate-500 dark:text-slate-400">Daily Total Calories</p>
-                      <p className="mt-1 text-2xl font-bold text-purple-700">
-                        {dietDailyTotal} kcal
-                      </p>
-                    </div>
-                  </div>
-                ) : legacyText ? (
-                  <pre className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    {legacyText}
-                  </pre>
-                ) : (
-                  <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-6 text-sm text-slate-500 dark:text-slate-400">
-                    No diet plan found.
-                  </div>
-                )}
-              </div>
-            </div>
+            )}
 
             {/* AI modifier */}
             <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-6 shadow-sm">
@@ -934,6 +879,62 @@ export default function PlanPage() {
                 >
                   {regenerating ? "Regenerating..." : "Regenerate Plan"}
                 </button>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-center gap-4 rounded-2xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-700/40">
+                <span className="font-medium text-slate-700 dark:text-slate-200">Preferences for Regenerate:</span>
+                <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  Meals / day
+                  <select
+                    value={mealsPerDay}
+                    onChange={(e) => setMealsPerDay(Number(e.target.value))}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
+                  >
+                    {[3, 4, 5, 6].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  Exercises / session
+                  <select
+                    value={exerciseChoice}
+                    onChange={(e) => setExerciseChoice(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
+                  >
+                    <option value="auto">Auto (from workout time)</option>
+                    {[3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
+                      <option key={n} value={String(n)}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                  Cuisine
+                  <select
+                    value={cuisine}
+                    onChange={(e) => setCuisine(e.target.value)}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 dark:border-slate-600 dark:bg-slate-800"
+                  >
+                    {[
+                      ["any", "Any"], ["indian", "Indian"], ["chinese", "Chinese"], ["thai", "Thai"], ["japanese", "Japanese"],
+                      ["middle_eastern", "Middle Eastern"], ["greek", "Greek"], ["italian", "Italian"], ["mexican", "Mexican"], ["american", "American"],
+                    ].map(([v, l]) => (
+                      <option key={v} value={v}>{l}</option>
+                    ))}
+                  </select>
+                </label>
+                <label
+                  className="flex items-center gap-2 text-slate-600 dark:text-slate-300"
+                  title="Prefer recipes with at most 35% of calories from fat. Fewer of the most popular recipes."
+                >
+                  <input
+                    type="checkbox"
+                    checked={macroBalance}
+                    onChange={(e) => setMacroBalance(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 accent-purple-600"
+                  />
+                  Lower-fat recipes
+                </label>
               </div>
 
               {chatError ? (
@@ -1059,13 +1060,7 @@ export default function PlanPage() {
                     const structured = parsePlanContent(item.plan)
                     const workoutCount = structured?.workout_plan?.length ?? 0
                     const mealCount = structured?.diet_plan?.meals?.length ?? 0
-                    const dailyCalories =
-                      structured?.diet_plan?.daily_total_calories ??
-                      structured?.diet_plan?.meals?.reduce(
-                        (sum, meal) => sum + getDietMealTotal(meal),
-                        0
-                      ) ??
-                      null
+                    const dailyCalories = structured ? averageDailyCalories(structured) || null : null
                     const burn =
                       structured?.workout_plan?.reduce(
                         (sum, day) => sum + getWorkoutDayBurn(day),
@@ -1078,7 +1073,8 @@ export default function PlanPage() {
                         className="rounded-2xl border border-slate-200 bg-slate-50 dark:bg-slate-800/50 p-4"
                       >
                         <p className="text-sm font-semibold text-slate-900 dark:text-white">
-                          Version {history.length - index}
+                          {/* Only the 8 newest are loaded, so absolute version numbers were wrong. */}
+                          {index === 0 ? "Current plan" : `${index} version${index > 1 ? "s" : ""} ago`}
                         </p>
                         <p className="text-xs text-slate-400">
                           {formatDateTime(item.created_at)}
@@ -1086,8 +1082,8 @@ export default function PlanPage() {
 
                         <div className="mt-2 space-y-1 text-xs text-slate-600 dark:text-slate-400">
                           <p>
-                            Meals: <span className="font-medium">{mealCount}</span> | Workouts:{" "}
-                            <span className="font-medium">{workoutCount}</span>
+                            Meals/day: <span className="font-medium">{mealCount}</span> | Workout days:{" "}
+                            <span className="font-medium">{structured?.workout_plan?.filter((d) => !isRestDay(d)).length ?? workoutCount}</span>
                           </p>
                           <p>
                             Diet: <span className="font-medium">{dailyCalories ?? "--"} kcal</span>{" "}

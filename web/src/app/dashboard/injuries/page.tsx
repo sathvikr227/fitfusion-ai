@@ -1,5 +1,6 @@
 "use client"
 
+import { localDateStr } from "../../../lib/dates"
 import { useState, useEffect } from "react"
 import { supabase } from "../../../lib/supabase/client"
 import { AlertTriangle, Plus, X, Activity, Calendar, ChevronDown, ChevronUp } from "lucide-react"
@@ -48,7 +49,7 @@ export default function InjuriesPage() {
     body_part: "Knee (Left)",
     severity: "mild" as "mild" | "moderate" | "severe",
     status: "active" as "active" | "recovering" | "healed",
-    date_occurred: new Date().toISOString().split("T")[0],
+    date_occurred: localDateStr(),
     notes: "",
   })
   const [saving, setSaving] = useState(false)
@@ -83,7 +84,7 @@ export default function InjuriesPage() {
       body_part: "Knee (Left)",
       severity: "mild",
       status: "active",
-      date_occurred: new Date().toISOString().split("T")[0],
+      date_occurred: localDateStr(),
       notes: "",
     })
     setShowForm(false)

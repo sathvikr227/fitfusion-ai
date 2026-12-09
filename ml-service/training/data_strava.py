@@ -19,7 +19,16 @@ import hashlib
 import numpy as np
 import pandas as pd
 
-from app.trajectory_runs import MAX_KM, MAX_PACE, MIN_KM, MIN_PACE, SEQ_LEN, WINDOW_SPAN_DAYS, pace_10k
+from app.trajectory_runs import (
+    CONTEXT_MAX_DAYS,
+    MAX_KM,
+    MAX_PACE,
+    MIN_KM,
+    MIN_PACE,
+    SEQ_LEN,
+    WINDOW_SPAN_DAYS,
+    pace_10k,
+)
 from training.common import DATA_DIR, banner
 
 STRAVA_DIR = DATA_DIR / "strava_runners"
@@ -99,6 +108,44 @@ def build_windows(runs: pd.DataFrame) -> dict:
         "athlete": athletes[span_ok], "start_day": days[span_ok, 0],
         "windows_before_span_filter": int(n), "windows": int(span_ok.sum()),
     }
+
+
+def build_context_windows(runs: pd.DataFrame) -> dict:
+    """Round 2 (demos/model4_trajectory/PROTOCOL_ROUND2.md): round 1's windows, each with the
+    athlete's previous window (its 8 runs come immediately before the 4 input runs).
+
+    Keeps windows whose previous window is complete and starts <= CONTEXT_MAX_DAYS before
+    them. `x12` = 8 context runs + 4 input runs; `x4` = the 4 input runs (round 1's input).
+    """
+    athlete = runs["athlete"].to_numpy()
+    day = runs["datetime"].to_numpy().astype("datetime64[D]").astype(np.int64)
+    new_athlete = np.r_[True, athlete[1:] != athlete[:-1]]
+    gap = np.r_[0, np.diff(day)].astype(float)
+    gap[new_athlete] = np.nan
+    k = runs.groupby("athlete").cumcount().to_numpy()
+    usable = k >= 1
+    frame = pd.DataFrame({"athlete": athlete, "w": (k - 1) // WINDOW, "pos": (k - 1) % WINDOW, "day": day,
+                          "gap": gap, "km": runs["distance"].to_numpy(), "min": runs["duration"].to_numpy()})[usable]
+    counts = frame.groupby(["athlete", "w"])["pos"].transform("size")
+    frame = frame[counts == WINDOW]
+    n = len(frame) // WINDOW
+    arr = lambda col: frame[col].to_numpy().reshape(n, WINDOW)  # noqa: E731
+    days, km, minutes, gaps = arr("day"), arr("km"), arr("min"), arr("gap")
+    athletes, w = arr("athlete")[:, 0], arr("w")[:, 0]
+    span_ok = (days[:, -1] - days[:, 0]) <= WINDOW_SPAN_DAYS  # round 1's window filter
+    p10 = pace_10k(km, minutes)
+    dow = ((days + 3) % 7).astype(float)
+    full = np.stack([km, minutes / 60.0, p10, gaps, dow], axis=-1).astype(np.float32)  # (n, 8, 5)
+
+    # previous window = row i-1 when it is the same athlete's window w-1 (complete by construction)
+    prev_ok = np.r_[False, (athletes[1:] == athletes[:-1]) & (w[1:] == w[:-1] + 1)]
+    prev_start = np.r_[0, days[:-1, 0]]
+    keep = span_ok & prev_ok & ((days[:, 0] - prev_start) <= CONTEXT_MAX_DAYS)
+    idx = np.flatnonzero(keep)
+    x12 = np.concatenate([full[idx - 1], full[idx, :SEQ_LEN]], axis=1)
+    change = np.median(p10[idx, SEQ_LEN:], axis=1) / np.median(p10[idx, :SEQ_LEN], axis=1) - 1.0
+    return {"x12": x12, "x4": full[idx, :SEQ_LEN], "change": change, "athlete": athletes[idx],
+            "round1_windows": int(span_ok.sum()), "windows": int(len(idx))}
 
 
 def label(change: np.ndarray, q1: float, q2: float) -> np.ndarray:

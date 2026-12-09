@@ -1,11 +1,13 @@
 "use client"
 
+import { mealsForDate } from "../../../lib/diet-plan"
 import { useEffect, useState, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import { supabase } from "../../../lib/supabase/client"
 import { currentStreak, daysAgoStr, localDateStr } from "../../../lib/dates"
 import { mealTypeFromName } from "../../../lib/meal-type"
 import { isRestDay as isRestPlanDay } from "../../../lib/plan-structure"
+import { waterGoalMl as waterGoalFor } from "../../../lib/water"
 import {
   Dumbbell,
   Utensils,
@@ -90,7 +92,9 @@ export default function TodayPage() {
 
   // Water state
   const STEP_ML = 250
-  const waterGoalMl = 2500
+  // Same weight-based goal as Home (lib/water.ts), so the two pages agree.
+  const [weightKg, setWeightKg] = useState<number | null>(null)
+  const waterGoalMl = waterGoalFor(weightKg)
   const [waterMl, setWaterMl] = useState(0)
 
   // Mood state
@@ -111,9 +115,23 @@ export default function TodayPage() {
       setUserId(user.id)
       const { data: profile } = await supabase
         .from("profiles")
-        .select("full_name")
+        .select("full_name, weight")
         .eq("id", user.id)
         .maybeSingle()
+      // Latest logged weight first, then the onboarding weight (as on Home).
+      const { data: latestWeight } = await supabase
+        .from("weight_logs")
+        .select("weight")
+        .eq("user_id", user.id)
+        .order("date", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+      const profileWeight = Number(profile?.weight)
+      setWeightKg(
+        latestWeight?.weight != null
+          ? Number(latestWeight.weight)
+          : Number.isFinite(profileWeight) && profileWeight > 0 ? profileWeight : null
+      )
       const displayName = (profile?.full_name || "").trim().split(/\s+/)[0]
       setUsername(displayName || user.email?.split("@")[0] || "there")
 
@@ -135,7 +153,7 @@ export default function TodayPage() {
         const workoutDays: PlanDay[] = plan?.workout_plan ?? []
         const dayIndex = new Date().getDay() === 0 ? 6 : new Date().getDay() - 1
         setTodayWorkout(workoutDays[dayIndex] ?? null)
-        const planMeals: PlanMeal[] = plan?.diet_plan?.meals ?? []
+        const planMeals = mealsForDate(plan, today) as PlanMeal[]
         setMeals(planMeals)
       }
 
@@ -329,14 +347,26 @@ export default function TodayPage() {
   // Computed progress
   const exercises = todayWorkout?.exercises ?? []
   const isRestDay = todayWorkout != null && isRestPlanDay(todayWorkout)
+  // Count only ticks that belong to today's plan. Older ticks (a previous
+  // plan, or renamed items) stay in the table but must not inflate the totals
+  // (they produced "4/3 meals" and a 133% nutrition score).
+  const doneExerciseCount = exercises.filter((ex) => completedExercises.has(ex.name)).length
+  const eatenMealCount = meals.filter((m) => eatenMeals.has(m.name ?? "")).length
   const workoutPct = exercises.length > 0
-    ? Math.round((completedExercises.size / exercises.length) * 100)
+    ? Math.round((doneExerciseCount / exercises.length) * 100)
     : 0
   const mealPct = meals.length > 0
-    ? Math.round((eatenMeals.size / meals.length) * 100)
+    ? Math.round((eatenMealCount / meals.length) * 100)
     : 0
   const waterPct = Math.min(Math.round((waterMl / waterGoalMl) * 100), 100)
-  const overallPct = Math.round((workoutPct + mealPct + waterPct) / 3)
+  // Rest days (or days with no meals planned) have nothing to complete, so
+  // they are left out of the average instead of counting as 0%.
+  const parts = [
+    ...(exercises.length > 0 && !isRestDay ? [workoutPct] : []),
+    ...(meals.length > 0 ? [mealPct] : []),
+    waterPct,
+  ]
+  const overallPct = Math.round(parts.reduce((s, v) => s + v, 0) / parts.length)
 
   const eatenCalories = meals
     .filter(m => eatenMeals.has(m.name ?? ""))
@@ -345,7 +375,7 @@ export default function TodayPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-4 md:p-8">
+      <div className="">
         <div className="mx-auto max-w-2xl space-y-4 animate-pulse">
           <div className="h-24 rounded-3xl bg-slate-200 dark:bg-slate-700" />
           <div className="h-48 rounded-3xl bg-slate-200 dark:bg-slate-700" />
@@ -357,7 +387,7 @@ export default function TodayPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-purple-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 px-4 py-6 md:px-8 md:py-8">
+    <div className="">
       <div className="mx-auto max-w-2xl space-y-5">
 
         {/* Header */}
@@ -435,7 +465,7 @@ export default function TodayPage() {
                   {isRestDay ? "Rest Day" : todayWorkout ? `${todayWorkout.day ?? "Workout"} — ${todayWorkout.type ?? "Training"}` : "No Workout Planned"}
                 </p>
                 {!isRestDay && exercises.length > 0 && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400">{completedExercises.size}/{exercises.length} exercises done</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{doneExerciseCount}/{exercises.length} exercises done</p>
                 )}
               </div>
             </div>
@@ -510,7 +540,7 @@ export default function TodayPage() {
                 </div>
               </div>
               <span className={`text-sm font-bold ${mealPct === 100 ? "text-emerald-600 dark:text-emerald-400" : "text-cyan-600 dark:text-cyan-400"}`}>
-                {eatenMeals.size}/{meals.length}
+                {eatenMealCount}/{meals.length}
               </span>
             </div>
 

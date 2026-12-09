@@ -28,6 +28,9 @@ INJURY_ARTIFACT = "injury_load_model.pkl"          # round 1 (7 days, not served
 INJURY_ROUND2_ARTIFACT = "injury_load_round2.pkl"  # round 2 (3 weeks); preferred when present
 TRAJECTORY_ARTIFACT = "trajectory_runs.pt"
 TRAJECTORY_META_ARTIFACT = "trajectory_runs_meta.json"
+# Round 2 (12 runs: 8 context + 4 input); used only when its meta says serve: true.
+TRAJECTORY_CTX_ARTIFACT = "trajectory_runs_round2.pt"
+TRAJECTORY_CTX_META_ARTIFACT = "trajectory_runs_round2_meta.json"
 RL_ARTIFACT = "rl_ppo_agent.zip"
 RL_META_ARTIFACT = "rl_ppo_meta.json"
 
@@ -48,6 +51,8 @@ class ModelRegistry:
         self.injury: dict[str, Any] | None = None
         self.trajectory_model: Any | None = None
         self.trajectory_meta: dict[str, Any] | None = None
+        self.trajectory_ctx_model: Any | None = None
+        self.trajectory_ctx_meta: dict[str, Any] | None = None
         self.rl_agent: Any | None = None
         self.rl_meta: dict[str, Any] | None = None
 
@@ -220,6 +225,33 @@ class ModelRegistry:
         except Exception as exc:  # noqa: BLE001
             self.errors["trajectory"] = str(exc)
             log.exception("failed to load %s", TRAJECTORY_ARTIFACT)
+            return
+        self._load_trajectory_ctx()
+
+    def _load_trajectory_ctx(self) -> None:
+        """Round 2 (PROTOCOL_ROUND2.md), only if it passed its serving rule."""
+        path, meta_path = self._path(TRAJECTORY_CTX_ARTIFACT), self._path(TRAJECTORY_CTX_META_ARTIFACT)
+        if not path.exists() or not meta_path.exists():
+            return
+        try:
+            import torch
+
+            from .trajectory_runs import CONTEXT_SEQ_LEN, SESSION_FEATURES, RunTransformer
+
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if not meta.get("serve", False):
+                log.info("trajectory round 2 present but not served (failed its rule)")
+                return
+            if meta.get("features") != SESSION_FEATURES or meta.get("seq_len") != CONTEXT_SEQ_LEN:
+                raise ValueError(f"{TRAJECTORY_CTX_META_ARTIFACT} does not match app.trajectory_runs")
+            model = RunTransformer(seq_len=CONTEXT_SEQ_LEN)
+            model.load_state_dict(torch.load(path, map_location="cpu", weights_only=True))
+            model.eval()
+            self.trajectory_ctx_model, self.trajectory_ctx_meta = model, meta
+            log.info("loaded trajectory round 2 (%s)", meta.get("model_version"))
+        except Exception as exc:  # noqa: BLE001
+            self.errors["trajectory_ctx"] = str(exc)
+            log.exception("failed to load %s; round 1 keeps serving", TRAJECTORY_CTX_ARTIFACT)
 
     def _load_rl(self) -> None:
         path = self._path(RL_ARTIFACT)

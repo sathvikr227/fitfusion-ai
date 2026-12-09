@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { currentStreak, longestStreak, plural } from "../../../lib/dates"
+import { currentStreak, localDateStr, longestStreak, plural } from "../../../lib/dates"
 import { supabase } from "../../../lib/supabase/client"
 import { Loader2, Download, Brain, ChevronDown, ChevronUp } from "lucide-react"
 import { MLInsightsCard } from "../components/MLInsightsCard"
+import { fetchAllRows } from "../../../lib/supabase/fetch-all"
+import { isRestDay } from "../../../lib/plan-structure"
 import {
   LineChart,
   Line,
@@ -21,8 +23,6 @@ import {
   Radar,
   PolarGrid,
   PolarAngleAxis,
-  AreaChart,
-  Area,
   Legend,
   ComposedChart,
 } from "recharts"
@@ -59,6 +59,13 @@ function computeAnomalyAlerts(
   mealLogs: MealLog[]
 ): AnomalyAlert[] {
   const alerts: AnomalyAlert[] = []
+  // Baselines use all history; alerts only cover the last 30 days (older ones
+  // are no longer actionable) and never today, which is still being logged.
+  const todayIso = localDateStr()
+  const since = localDateStr(new Date(Date.now() - 30 * 86400000))
+  const recent = (date: string) => date >= since && date < todayIso
+  const nice = (date: string) =>
+    new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
 
   // ── Weight change z-scores ─────────────────────────────────────────────────
   const validWeight = weightLogs
@@ -85,12 +92,11 @@ function computeAnomalyAlerts(
     if (stddev > 0) {
       changes.forEach(({ date, change }) => {
         const z = (change - mean) / stddev
-        if (Math.abs(z) >= 2) {
-          const direction = change > 0 ? "+" : ""
+        if (Math.abs(z) >= 2 && recent(date)) {
           alerts.push({
             type: "spike",
             severity: "warning",
-            message: `Weight spike detected on ${date} (${direction}${change.toFixed(1)}kg, z-score: ${z.toFixed(1)})`,
+            message: `${nice(date)}: weight ${change > 0 ? "jumped" : "dropped"} ${Math.abs(change).toFixed(1)} kg — much more than your usual week-to-week change. Often water or salt; check again in a few days.`,
           })
         }
       })
@@ -129,26 +135,29 @@ function computeAnomalyAlerts(
     const stddev = Math.sqrt(cals.reduce((s, v) => s + (v - mean) ** 2, 0) / cals.length)
 
     if (stddev > 0) {
+      const usual = Math.round(mean).toLocaleString()
       calEntries.forEach(([date, cal]) => {
+        if (!recent(date)) return
         const z = (cal - mean) / stddev
         if (z >= 2) {
           alerts.push({
             type: "anomaly",
             severity: "warning",
-            message: `Unusually high calorie intake on ${date} (${Math.round(cal)} kcal, z-score: ${z.toFixed(1)})`,
+            message: `${nice(date)}: high intake — ${Math.round(cal).toLocaleString()} kcal (you usually log ~${usual}).`,
           })
         } else if (z <= -2) {
           alerts.push({
             type: "anomaly",
             severity: "info",
-            message: `Very low calorie intake on ${date} (${Math.round(cal)} kcal, z-score: ${z.toFixed(1)})`,
+            message: `${nice(date)}: low intake — ${Math.round(cal).toLocaleString()} kcal (you usually log ~${usual}). Missed logging, or a light day?`,
           })
         }
       })
     }
   }
 
-  return alerts
+  // Newest first: the date leads each message, so sort on the parsed date.
+  return alerts.reverse()
 }
 
 function AnomalyAlerts({
@@ -186,6 +195,7 @@ function AnomalyAlerts({
               {alerts.length === 0
                 ? "All metrics look normal"
                 : `${alerts.length} alert${alerts.length > 1 ? "s" : ""} detected`}
+              {" · z-score vs your own history (|z| ≥ 2), last 30 days"}
             </p>
           </div>
         </div>
@@ -332,6 +342,11 @@ export default function AnalyticsPage() {
   const [loadingReport, setLoadingReport] = useState<ReportPeriod | null>(null)
   const [reportError, setReportError] = useState<string | null>(null)
 
+  // Workout days per week in the current plan. The training-load banner
+  // compares against it: a plan that prescribes 6 days must not be called
+  // "overtraining" when it is followed.
+  const [plannedDaysPerWeek, setPlannedDaysPerWeek] = useState<number | null>(null)
+
   useEffect(() => {
     const load = async () => {
       const {
@@ -344,6 +359,21 @@ export default function AnalyticsPage() {
       }
 
       setUserId(user.id)
+
+      void supabase
+        .from("workout_plans")
+        .select("plan")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle()
+        .then(({ data }) => {
+          let plan: any = data?.plan
+          if (typeof plan === "string") { try { plan = JSON.parse(plan) } catch { plan = null } }
+          const days: any[] = Array.isArray(plan?.workout_plan) ? plan.workout_plan : []
+          const active = days.filter((d) => !isRestDay(d)).length
+          if (active > 0) setPlannedDaysPerWeek(active)
+        })
 
       const [weightRes, workoutRes, sleepRes, mealRes] = await Promise.all([
         supabase
@@ -360,11 +390,16 @@ export default function AnalyticsPage() {
           .from("sleep_logs")
           .select("date, sleep_hours")
           .eq("user_id", user.id),
-        supabase
-          .from("meal_logs")
-          .select("total_calories, date")
-          .eq("user_id", user.id)
-          .order("date", { ascending: true, nullsFirst: false }),
+        // Paged: more than 1000 meal rows would otherwise be cut off silently.
+        fetchAllRows<{ total_calories: number | null; date: string | null }>((from, to) =>
+          supabase
+            .from("meal_logs")
+            .select("total_calories, date")
+            .eq("user_id", user.id)
+            .order("date", { ascending: true, nullsFirst: false })
+            .order("id", { ascending: true })
+            .range(from, to)
+        ),
       ])
 
       if (weightRes.data) setWeightLogs(weightRes.data)
@@ -430,25 +465,29 @@ export default function AnalyticsPage() {
 
   // ── Workout activity chart ─────────────────────────────────────────────────
 
+  // Per WEEK (Monday start): one bar per day was a wall of identical "1"s over
+  // months of history. Keyed by ISO date, so the same day in two years no
+  // longer merges into one bar.
   const workoutActivityData = useMemo(() => {
-    const dayMap: Record<string, number> = {}
-    const caloriesMap: Record<string, number> = {}
-
+    const weeks: Record<string, { days: Set<string>; calories: number }> = {}
     workoutLogs.forEach((d) => {
       const dateStr = d.date ?? d.created_at.split("T")[0]
-      const label = new Date(dateStr).toLocaleDateString("en-IN", {
-        day: "numeric",
-        month: "short",
-      })
-      dayMap[label] = (dayMap[label] || 0) + 1
-      caloriesMap[label] = (caloriesMap[label] || 0) + (d.total_calories || 0)
+      const day = new Date(`${dateStr}T12:00:00`)
+      if (Number.isNaN(day.getTime())) return
+      const monday = new Date(day)
+      monday.setDate(day.getDate() - ((day.getDay() + 6) % 7))
+      const key = localDateStr(monday)
+      weeks[key] ??= { days: new Set(), calories: 0 }
+      weeks[key].days.add(dateStr)
+      weeks[key].calories += d.total_calories || 0
     })
-
-    return Object.keys(dayMap).map((day) => ({
-      day,
-      workouts: dayMap[day],
-      calories: caloriesMap[day],
-    }))
+    return Object.keys(weeks)
+      .sort()
+      .map((key) => ({
+        day: new Date(`${key}T12:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
+        workouts: weeks[key].days.size,
+        calories: Math.round(weeks[key].calories),
+      }))
   }, [workoutLogs])
 
   // ── Chart window — depends on the current report period ───────────────────
@@ -477,15 +516,17 @@ export default function AnalyticsPage() {
       intakeMap[m.date] = (intakeMap[m.date] ?? 0) + (m.total_calories ?? 0)
     })
 
-    const days: { date: string; label: string; calories: number }[] = []
+    // Unlogged days are null (a gap), not 0 kcal: drawing them as zero made
+    // it look as if the user had stopped eating.
+    const days: { date: string; label: string; calories: number | null }[] = []
     for (let i = chartWindowDays - 1; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
-      const iso = d.toISOString().split("T")[0]
+      const iso = localDateStr(d)
       days.push({
         date: iso,
         label: d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
-        calories: Math.round(intakeMap[iso] ?? 0),
+        calories: iso in intakeMap ? Math.round(intakeMap[iso]) : null,
       })
     }
     return days
@@ -496,7 +537,7 @@ export default function AnalyticsPage() {
     for (let i = chartWindowDays - 1; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
-      const iso = d.toISOString().split("T")[0]
+      const iso = localDateStr(d)
       days.push({
         label: d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
         hours: sleepByDate.get(iso) ?? null,
@@ -518,18 +559,20 @@ export default function AnalyticsPage() {
       intakeMap[m.date] = (intakeMap[m.date] ?? 0) + (m.total_calories ?? 0)
     })
 
-    const days: { label: string; burned: number; consumed: number; net: number }[] = []
+    // Net only where meals were logged: an unlogged day is unknown, not a
+    // 500 kcal deficit.
+    const days: { label: string; burned: number; consumed: number | null; net: number | null }[] = []
     for (let i = chartWindowDays - 1; i >= 0; i--) {
       const d = new Date()
       d.setDate(d.getDate() - i)
-      const iso = d.toISOString().split("T")[0]
+      const iso = localDateStr(d)
       const burned = Math.round(burnMap[iso] ?? 0)
-      const consumed = Math.round(intakeMap[iso] ?? 0)
+      const consumed = iso in intakeMap ? Math.round(intakeMap[iso]) : null
       days.push({
         label: d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }),
         burned,
         consumed,
-        net: consumed - burned,
+        net: consumed === null ? null : consumed - burned,
       })
     }
     return days
@@ -634,12 +677,14 @@ export default function AnalyticsPage() {
 
     const workoutsLast7 = new Set(last7.map((l) => (l.date ?? l.created_at.split("T")[0]))).size
 
-    // Find max consecutive workout days
+    // Longest run of consecutive workout days in the LAST 14 DAYS. It used to
+    // scan all history, so a 16-day streak from months ago kept flagging
+    // "overtraining" today with a current streak of 0.
     const sortedDates = Array.from(
-      new Set(workoutLogs.map((l) => (l.date ?? l.created_at.split("T")[0])))
+      new Set(last14.map((l) => (l.date ?? l.created_at.split("T")[0])))
     ).sort().reverse()
 
-    let maxConsecutive = 1, currentRun = 1
+    let maxConsecutive = sortedDates.length > 0 ? 1 : 0, currentRun = 1
     for (let i = 1; i < sortedDates.length; i++) {
       const gap = (new Date(sortedDates[i - 1]).getTime() - new Date(sortedDates[i]).getTime()) / (1000 * 60 * 60 * 24)
       if (Math.round(gap) === 1) { currentRun++; maxConsecutive = Math.max(maxConsecutive, currentRun) }
@@ -650,23 +695,27 @@ export default function AnalyticsPage() {
     let message: string
     const flags: string[] = []
 
-    if (maxConsecutive >= 6 || workoutsLast7 >= 6) {
+    // Thresholds are relative to the plan: training as often as the plan asks
+    // is "on plan", not overtraining. Without a plan, 5 days/week is the norm.
+    const planned = plannedDaysPerWeek ?? 5
+    if (workoutsLast7 >= 7 || maxConsecutive >= Math.max(7, planned + 2)) {
       level = "high"
-      message = "Overtraining detected — schedule at least 1–2 rest days this week."
-      if (maxConsecutive >= 6) flags.push(`${maxConsecutive} consecutive workout days`)
-      if (workoutsLast7 >= 6) flags.push(`${workoutsLast7} sessions in last 7 days`)
-    } else if (maxConsecutive >= 4 || workoutsLast7 >= 5) {
+      message = "No rest day in the last week. Schedule at least one full rest day."
+      if (maxConsecutive >= Math.max(7, planned + 2)) flags.push(`${maxConsecutive} consecutive workout days`)
+      if (workoutsLast7 >= 7) flags.push(`${workoutsLast7} sessions in last 7 days`)
+    } else if (workoutsLast7 > planned) {
       level = "moderate"
-      message = "High training load — monitor fatigue and prioritise sleep and nutrition."
-      if (maxConsecutive >= 4) flags.push(`${maxConsecutive} consecutive workout days`)
-      if (workoutsLast7 >= 5) flags.push(`${workoutsLast7} sessions in last 7 days`)
+      message = `More sessions than your plan's ${planned} days a week. Watch fatigue and keep the rest day${7 - planned > 1 ? "s" : ""}.`
+      flags.push(`${workoutsLast7} sessions in last 7 days (plan: ${planned})`)
     } else {
       level = "low"
-      message = "Training load looks healthy — good balance of work and recovery."
+      message = plannedDaysPerWeek
+        ? `On plan: ${workoutsLast7} of ${planned} planned sessions in the last 7 days, with rest days kept.`
+        : "Training frequency looks balanced, with rest days kept."
     }
 
     return { level, message, flags, workoutsLast7, maxConsecutive }
-  }, [workoutLogs])
+  }, [workoutLogs, plannedDaysPerWeek])
 
   // ── Summary stats ──────────────────────────────────────────────────────────
 
@@ -857,7 +906,7 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="text-center">
           <div className="mx-auto mb-4 h-10 w-10 rounded-full border-2 border-purple-200 border-t-purple-600 animate-spin" />
           <p className="text-sm text-slate-600 dark:text-slate-400">Loading analytics...</p>
@@ -867,7 +916,7 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 p-6 md:p-10 text-slate-900 dark:text-white">
+    <div className="text-slate-900 dark:text-white">
       <div className="max-w-6xl mx-auto space-y-8">
 
         {/* Header */}
@@ -929,14 +978,14 @@ export default function AnalyticsPage() {
                     : injuryRisk.level === "moderate" ? "text-amber-700 dark:text-amber-300"
                     : "text-emerald-700 dark:text-emerald-300"
                   }`}>
-                    {injuryRisk.level === "high" ? "High Injury Risk" : injuryRisk.level === "moderate" ? "Moderate Load" : "Low Risk"} — Wellness Score
+                    {injuryRisk.level === "high" ? "No rest days" : injuryRisk.level === "moderate" ? "Above planned frequency" : "Training frequency on plan"}
                   </p>
                   <div className="flex gap-3 text-xs font-medium">
                     <span className="rounded-xl bg-white/60 dark:bg-black/20 px-2.5 py-1">
                       {plural(injuryRisk.workoutsLast7, "session")} / 7 days
                     </span>
                     <span className="rounded-xl bg-white/60 dark:bg-black/20 px-2.5 py-1">
-                      {injuryRisk.maxConsecutive} day max streak
+                      {injuryRisk.maxConsecutive} days in a row (last 14)
                     </span>
                   </div>
                 </div>
@@ -1113,7 +1162,7 @@ export default function AnalyticsPage() {
         {/* Workout activity chart */}
         <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow border border-slate-200 dark:border-slate-700">
           <h2 className="text-lg font-semibold mb-1">Workout Activity</h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Sessions logged per day</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Workout days per week</p>
 
           {workoutActivityData.length === 0 ? (
             <p className="text-center text-slate-500 dark:text-slate-400 py-10">No workout data yet. Log a workout in the Progress tab.</p>
@@ -1123,9 +1172,9 @@ export default function AnalyticsPage() {
                 <BarChart data={workoutActivityData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                   <XAxis dataKey="day" tick={{ fontSize: 12 }} />
-                  <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip />
-                  <Bar dataKey="workouts" fill="#7c3aed" radius={[6, 6, 0, 0]} name="Sessions" />
+                  <YAxis tick={{ fontSize: 12 }} domain={[0, 7]} allowDecimals={false} />
+                  <Tooltip labelFormatter={(l) => `Week of ${l}`} />
+                  <Bar dataKey="workouts" fill="#7c3aed" radius={[6, 6, 0, 0]} name="Workout days" />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1136,15 +1185,15 @@ export default function AnalyticsPage() {
         {workoutActivityData.some((d) => d.calories > 0) && (
           <div className="bg-white dark:bg-slate-800 p-6 rounded-3xl shadow border border-slate-200 dark:border-slate-700">
             <h2 className="text-lg font-semibold mb-1">Calories Burned</h2>
-            <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Total kcal burned per day</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Total kcal burned per week</p>
             <div className="w-full h-[250px]" data-pdf-chart="Calories Burned">
               <ResponsiveContainer>
                 <BarChart data={workoutActivityData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                   <XAxis dataKey="day" tick={{ fontSize: 12 }} />
                   <YAxis tick={{ fontSize: 12 }} />
-                  <Tooltip />
                   <Bar dataKey="calories" fill="#f97316" radius={[6, 6, 0, 0]} name="kcal burned" />
+                  <Tooltip labelFormatter={(l) => `Week of ${l}`} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -1157,19 +1206,13 @@ export default function AnalyticsPage() {
           <p className="text-sm text-slate-500 dark:text-slate-400 mb-4">Total kcal consumed per day (last {chartWindowDays} days)</p>
           <div className="w-full h-[280px]" data-pdf-chart="Daily Calorie Intake">
             <ResponsiveContainer>
-              <AreaChart data={calorieIntakeData}>
-                <defs>
-                  <linearGradient id="intakeGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#10b981" stopOpacity={0.6} />
-                    <stop offset="100%" stopColor="#10b981" stopOpacity={0.05} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
+              <BarChart data={calorieIntakeData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
                 <XAxis dataKey="label" tick={{ fontSize: 11 }} />
                 <YAxis tick={{ fontSize: 12 }} />
-                <Tooltip />
-                <Area type="monotone" dataKey="calories" stroke="#10b981" strokeWidth={2} fill="url(#intakeGrad)" name="kcal consumed" />
-              </AreaChart>
+                <Tooltip formatter={(v) => (v == null ? ["Not logged", ""] : [`${v} kcal`, "Consumed"])} />
+                <Bar dataKey="calories" fill="#10b981" radius={[6, 6, 0, 0]} name="kcal consumed" />
+              </BarChart>
             </ResponsiveContainer>
           </div>
         </div>

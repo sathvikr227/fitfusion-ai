@@ -97,6 +97,7 @@ function BmrCalculator() {
   const [height, setHeight] = useState("")
   const [activity, setActivity] = useState(0)
   const [result, setResult] = useState<{ bmr: number; tdee: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const prefill = useProfilePrefill()
   useEffect(() => {
@@ -112,7 +113,12 @@ function BmrCalculator() {
     const a = parseFloat(age)
     const w = parseFloat(weight)
     const h = parseFloat(height)
-    if (!a || !w || !h || a <= 0 || w <= 0 || h <= 0) return
+    const problem =
+      !(a >= 13 && a <= 100) ? "Age must be between 13 and 100 years." :
+      !(w >= 25 && w <= 300) ? "Weight must be between 25 and 300 kg." :
+      !(h >= 100 && h <= 250) ? "Height must be between 100 and 250 cm." : null
+    if (problem) { setError(problem); setResult(null); return }
+    setError(null)
     const bmr =
       gender === "male"
         ? 10 * w + 6.25 * h - 5 * a + 5
@@ -187,6 +193,10 @@ function BmrCalculator() {
         Calculate
       </button>
 
+      {error && (
+        <p className="-mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+      )}
+
       {result && (
         <div className="flex flex-col gap-4 animate-in fade-in duration-300">
           {/* BMR + TDEE */}
@@ -244,6 +254,7 @@ function BodyFatCalculator() {
   const [hips, setHips] = useState("")
   const [heightCm, setHeightCm] = useState("")
   const [result, setResult] = useState<number | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const prefill = useProfilePrefill()
   useEffect(() => {
@@ -258,8 +269,16 @@ function BodyFatCalculator() {
     const h = parseFloat(heightCm)
     const hp = parseFloat(hips)
 
-    if (!n || !w || !h || n <= 0 || w <= 0 || h <= 0) return
-    if (gender === "female" && (!hp || hp <= 0)) return
+    // The US Navy formula takes log10(waist - neck) (+ hips for women), so
+    // the waist must exceed the neck or the result is NaN.
+    const problem =
+      !(n >= 20 && n <= 70) ? "Neck must be between 20 and 70 cm." :
+      !(w >= 40 && w <= 200) ? "Waist must be between 40 and 200 cm." :
+      !(h >= 100 && h <= 250) ? "Height must be between 100 and 250 cm." :
+      gender === "female" && !(hp >= 50 && hp <= 200) ? "Hips must be between 50 and 200 cm." :
+      (gender === "male" ? w : w + hp) <= n ? "Waist must be larger than neck." : null
+    if (problem) { setError(problem); setResult(null); return }
+    setError(null)
 
     let bf: number
     if (gender === "male") {
@@ -322,6 +341,10 @@ function BodyFatCalculator() {
       >
         Estimate Body Fat
       </button>
+
+      {error && (
+        <p className="-mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+      )}
 
       {result !== null && category && (
         <div className="flex flex-col gap-4 animate-in fade-in duration-300">
@@ -394,11 +417,18 @@ function OneRMCalculator() {
   const [weightKg, setWeightKg] = useState("")
   const [reps, setReps] = useState("")
   const [result, setResult] = useState<ReturnType<typeof calc1RM> | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const calculate = () => {
     const w = parseFloat(weightKg)
     const r = parseInt(reps)
-    if (!w || !r || w <= 0 || r < 1 || r > 30) return
+    // Rep-based 1RM formulas are only reliable up to about 12 reps (Brzycki
+    // divides by 37 - reps and grows without bound near 30).
+    const problem =
+      !(w > 0 && w <= 500) ? "Weight lifted must be between 1 and 500 kg." :
+      !(Number.isInteger(r) && r >= 1 && r <= 12) ? "Reps must be a whole number from 1 to 12." : null
+    if (problem) { setError(problem); setResult(null); return }
+    setError(null)
     setResult(calc1RM(w, r))
   }
 
@@ -444,6 +474,10 @@ function OneRMCalculator() {
       >
         Calculate 1RM
       </button>
+
+      {error && (
+        <p className="-mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+      )}
 
       {result && (
         <div className="flex flex-col gap-4 animate-in fade-in duration-300">
@@ -527,6 +561,7 @@ function CaloriesCalculator() {
   const [duration, setDuration] = useState("")
   const [weight, setWeight] = useState("")
   const [result, setResult] = useState<{ total: number; perMin: number } | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [toast, setToast] = useState(false)
 
   const prefill = useProfilePrefill()
@@ -537,7 +572,11 @@ function CaloriesCalculator() {
   const calculate = () => {
     const d = parseFloat(duration)
     const w = parseFloat(weight)
-    if (!d || !w || d <= 0 || w <= 0) return
+    const problem =
+      !(d > 0 && d <= 600) ? "Duration must be between 1 and 600 minutes." :
+      !(w >= 25 && w <= 300) ? "Weight must be between 25 and 300 kg." : null
+    if (problem) { setError(problem); setResult(null); return }
+    setError(null)
     const met = ACTIVITIES[activityIdx].met
     const total = (met * w * 3.5 / 200) * d
     setResult({ total: Math.round(total), perMin: parseFloat((total / d).toFixed(1)) })
@@ -599,6 +638,10 @@ function CaloriesCalculator() {
       >
         Calculate
       </button>
+
+      {error && (
+        <p className="-mt-3 text-sm text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+      )}
 
       {result && (
         <div className="flex flex-col gap-4 animate-in fade-in duration-300">
@@ -666,7 +709,7 @@ export default function ToolsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4 md:p-8">
+    <div className="">
       <div className="max-w-2xl mx-auto">
         {/* Header */}
         <div className="mb-8">

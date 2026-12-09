@@ -1,0 +1,41 @@
+INFO:ml-service.registry:loaded energy calibration (energy-xgb-cal-v2)
+INFO:ml-service.registry:loaded calorie XGBoost model (calorie-hr-v1)
+INFO:ml-service.registry:loaded meal catalog (114455 recipes, popularity_last_365d)
+INFO:ml-service.registry:loaded exercise index (876 exercises)
+INFO:ml-service.registry:loaded meal hybrid (230974 recipes, weights {'popularity': 0.5, 'als': 0.25, 'text': 0.25, 'nutrition': 0.0})
+INFO:ml-service.registry:loaded injury model injury_load_round2.pkl (injury-load-r2-v1, serve=True)
+INFO:ml-service.registry:loaded trajectory transformer (trajectory-runs-transformer-v1)
+INFO:ml-service.registry:loaded PPO agent (rl-ppo-v3-round3, serve=True)
+INFO:ml-service.registry:model registry ready: {'calorie': True, 'calorie_xgboost': True, 'recommender': True, 'recommender_hybrid': True, 'exercise_recommender': True, 'injury': True, 'trajectory': True, 'rl': True}
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+INFO:httpx:HTTP Request: POST http://testserver/recommend "HTTP/1.1 200 OK"
+
+========================================================================
+  Model 2 — macro-balance preference (PROTOCOL_MACRO_BALANCE.md)
+========================================================================
+
+[A] nutrition of served recipes (cold start)
+  2000 kcal, no restriction    balance off: {'recipes': 60, 'fat_share': 0.4137, 'carbs_share': 0.3913, 'protein_share': 0.1949, 'balanced_recipes_share': 0.4, 'mean_likes_last_year': 11.9}
+  2000 kcal, no restriction    balance on : {'recipes': 60, 'fat_share': 0.2222, 'carbs_share': 0.5427, 'protein_share': 0.2351, 'balanced_recipes_share': 1.0, 'mean_likes_last_year': 6.25}
+  2000 kcal, vegetarian        balance off: {'recipes': 60, 'fat_share': 0.4002, 'carbs_share': 0.4987, 'protein_share': 0.1012, 'balanced_recipes_share': 0.3833, 'mean_likes_last_year': 5.12}
+  2000 kcal, vegetarian        balance on : {'recipes': 60, 'fat_share': 0.2042, 'carbs_share': 0.6776, 'protein_share': 0.1182, 'balanced_recipes_share': 1.0, 'mean_likes_last_year': 2.57}
+  2000 kcal, indian cuisine    balance off: {'recipes': 60, 'fat_share': 0.3774, 'carbs_share': 0.4651, 'protein_share': 0.1574, 'balanced_recipes_share': 0.5, 'mean_likes_last_year': 1.48}
+  2000 kcal, indian cuisine    balance on : {'recipes': 60, 'fat_share': 0.2563, 'carbs_share': 0.5721, 'protein_share': 0.1716, 'balanced_recipes_share': 0.9333, 'mean_likes_last_year': 1.2}
+
+[B] guardrail: rolling test 2014-2017 with the balance tier
+    signals built in 110s
+    2014: 3573 user-years  hybrid 0.0172  balanced 0.0147  (29471s)
+    signals built in 216s
+    2015: 2146 user-years  hybrid 0.0255  balanced 0.0136  (30353s)
+    signals built in 201s
+    2016: 1764 user-years  hybrid 0.0287  balanced 0.0152  (30829s)
+    signals built in 447s
+    2017: 1663 user-years  hybrid 0.0289  balanced 0.0140  (31540s)
+    pooled: {'user_years': 9146, 'hybrid_recall_at_10': 0.02347, 'balanced_recall_at_10': 0.01442, 'hybrid_ndcg_at_10': 0.01304, 'balanced_ndcg_at_10': 0.0105, 'recall_difference': {'difference': -0.009049666954762078, 'ci95': [-0.011804107741949108, -0.006255737238238372], 'relative_pct': -38.55129520271332, 'user_years': 9146, 'users': 6610}, 'ndcg_difference': {'difference': -0.0025392713628536105, 'ci95': [-0.003825575435333893, -0.0011846195853863503], 'relative_pct': -19.478469775264365, 'user_years': 9146, 'users': 6610}}
+
+[decision] {'rule': "default on iff fat share <= 0.35 for >= 2 of 3 profiles and Recall@10 loss <= 25% of the hybrid's", 'profiles_at_or_below_35pct_fat': 3, 'recall_relative_loss': 0.3856, 'default_on': False}
+[report] wrote C:\Users\Sathv\OneDrive\Desktop\fitfusion-ai-wb\ml-service\models\reports\meal_macro_balance.json

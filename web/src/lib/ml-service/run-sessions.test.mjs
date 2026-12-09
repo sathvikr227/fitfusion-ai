@@ -38,3 +38,11 @@ test("drops paces outside 3-15 min/km", () => {
     run("2026-10-04", 5, 30), run("2026-10-05", 5, 30), run("2026-10-06", 5, 30)]
   assert.equal(buildRunSessions(rows)[0].date, "2026-10-03")
 })
+
+test("returns up to `max` sessions (Model 4 round 2 reads 12) but still needs `count`", () => {
+  const days = Array.from({ length: 15 }, (_, i) => run(`2026-10-${String(i + 1).padStart(2, "0")}`, 5, 30))
+  assert.equal(buildRunSessions(days, 4, 12).length, 12)
+  assert.equal(buildRunSessions(days.slice(0, 7), 4, 12).length, 6)
+  assert.deepEqual(buildRunSessions(days.slice(0, 4), 4, 12), [])
+  assert.equal(buildRunSessions(days).length, 4)
+})

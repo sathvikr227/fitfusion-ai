@@ -8,6 +8,73 @@ type Props = {
   userId: string
 }
 
+type ReplanDecision = {
+  action: "REDUCE" | "MAINTAIN" | "INCREASE"
+  intensityDelta: number
+  confidence: number
+  trajectory: string | null
+  overallInjuryRisk?: number | null
+  modelVersions?: { injury: string | null; trajectory: string | null; rl: string | null }
+  usedFallback?: { injury: boolean; trajectory: boolean | null; rl: boolean }
+}
+
+/** Which model made each part of the replan, and whether it was the trained model or the rule fallback. */
+function DecisionPanel({ decision }: { decision: ReplanDecision }) {
+  const fb = decision.usedFallback
+  const mv = decision.modelVersions
+  const delta = Math.round(decision.intensityDelta * 100)
+  const rows: Array<{ label: string; value: string; fallback: boolean | null | undefined; version?: string | null }> = [
+    {
+      label: "Model 5 · RL agent",
+      value: `${decision.action}${delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta}% intensity)` : ""} · confidence ${Math.round(decision.confidence * 100)}%`,
+      fallback: fb?.rl,
+      version: mv?.rl,
+    },
+    {
+      label: "Model 4 · Trajectory",
+      value: decision.trajectory ?? "not enough runs",
+      fallback: fb?.trajectory,
+      version: mv?.trajectory,
+    },
+    {
+      label: "Model 3 · Injury risk",
+      value:
+        typeof decision.overallInjuryRisk === "number"
+          ? `${(decision.overallInjuryRisk * 100).toFixed(1)}% chance of injury next week`
+          : "body-region rules only",
+      fallback: fb?.injury,
+      version: mv?.injury,
+    },
+  ]
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 p-4 text-left">
+      <p className="mb-2 text-xs font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
+        How this plan was decided
+      </p>
+      <ul className="space-y-2">
+        {rows.map((r) => (
+          <li key={r.label} className="text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-slate-800 dark:text-slate-200">{r.label}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  r.fallback
+                    ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                    : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
+                }`}
+              >
+                {r.fallback ? "rule fallback" : "trained model"}
+              </span>
+            </div>
+            <p className="text-slate-600 dark:text-slate-400">{r.value}</p>
+            {r.version && <p className="text-[11px] text-slate-400 dark:text-slate-500">{r.version}</p>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 type StarRatingProps = {
   value: number
   onChange: (v: number) => void
@@ -56,6 +123,7 @@ export function WeeklyCheckIn({ userId }: Props) {
   const [success, setSuccess] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [successMessage, setSuccessMessage] = useState("")
+  const [decision, setDecision] = useState<ReplanDecision | null>(null)
 
   // Last 7 days' completion, computed server-side over the exercises the plan
   // scheduled (lib/ml-service/history.ts) — the same number the replan uses.
@@ -121,6 +189,7 @@ export function WeeklyCheckIn({ userId }: Props) {
       }
 
       setSuccessMessage(data.message || "Your plan has been updated for next week!")
+      setDecision(data.ml ?? null)
       setSuccess(true)
     } catch (err: any) {
       setErrorMsg(err?.message || "Something went wrong. Please try again.")
@@ -162,7 +231,7 @@ export function WeeklyCheckIn({ userId }: Props) {
             <p className="font-semibold text-slate-900 dark:text-white">Weekly Check-In</p>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Rate your week and let AI adapt your next plan
+            Rate your week and FitFusion adapts next week’s plan
           </p>
         </div>
         <div className="shrink-0 text-purple-500 group-hover:translate-x-0.5 transition">›</div>
@@ -185,7 +254,7 @@ export function WeeklyCheckIn({ userId }: Props) {
                   Weekly Check-In
                 </h2>
                 <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-                  How was this week? Help AI adapt your next week&apos;s plan.
+                  How was this week? Model 5 (PPO RL agent) uses it to adapt next week&apos;s plan.
                 </p>
               </div>
               <button
@@ -207,6 +276,7 @@ export function WeeklyCheckIn({ userId }: Props) {
                     {successMessage}
                   </p>
                 </div>
+                {decision && <DecisionPanel decision={decision} />}
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <button
                     onClick={() => {
@@ -339,7 +409,8 @@ export function WeeklyCheckIn({ userId }: Props) {
                 </button>
 
                 <p className="text-center text-xs text-slate-400 dark:text-slate-500">
-                  AI will analyze your week and intelligently adjust next week&apos;s plan.
+                  Model 3 scores injury risk, Model 4 reads your running trend, and the Model 5 PPO agent
+                  picks REDUCE, MAINTAIN or INCREASE for next week&apos;s plan.
                 </p>
               </div>
             )}

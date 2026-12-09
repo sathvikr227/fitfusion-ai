@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useCallback } from "react"
 import { useRouter } from "next/navigation"
-import { currentStreak, parseDbTimestamp } from "../../../lib/dates"
+import { longestStreak, parseDbTimestamp } from "../../../lib/dates"
 import { supabase } from "../../../lib/supabase/client"
+import { fetchAllRows } from "../../../lib/supabase/fetch-all"
 import { Lock, Star, Zap, Trophy } from "lucide-react"
 
 // ─── Achievement Definitions ──────────────────────────────────────────────────
@@ -46,8 +47,11 @@ type EarnedMap = Record<string, string> // achievementId -> unlocked_at ISO stri
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
+// Streak badges are milestones: a 7-day streak earned in the past stays
+// earned, so they use the longest run in the history, not the current one
+// (which left "Hat Trick" locked for a user whose best streak is 16 days).
 function calcStreak(dates: string[]): number {
-  return currentStreak(dates)
+  return longestStreak(dates)
 }
 
 function getDistinctDays(rows: { date?: string | null; created_at?: string }[]): string[] {
@@ -101,7 +105,10 @@ export default function AchievementsPage() {
       { data: plans },
     ] = await Promise.all([
       supabase.from("workout_logs").select("date, created_at").eq("user_id", uid),
-      supabase.from("meal_logs").select("date, created_at").eq("user_id", uid),
+      // Paged: more than 1000 meal rows would otherwise be cut off silently.
+      fetchAllRows<{ date: string | null; created_at: string }>((from, to) =>
+        supabase.from("meal_logs").select("date, created_at").eq("user_id", uid).order("id").range(from, to)
+      ),
       supabase.from("water_logs").select("date, created_at").eq("user_id", uid),
       supabase.from("weight_logs").select("created_at").eq("user_id", uid),
       supabase.from("workout_plans").select("created_at").eq("user_id", uid).limit(1),
@@ -177,7 +184,8 @@ export default function AchievementsPage() {
   const earnedCount = Object.keys(earnedMap).length
   const totalCount = ACHIEVEMENTS.length
   const xp = earnedCount * XP_PER_ACHIEVEMENT
-  const level = Math.floor(xp / XP_PER_LEVEL)
+  // Level 1 at 0 XP, so 1,200 XP reads as Level 3 (not "Level 2").
+  const level = Math.floor(xp / XP_PER_LEVEL) + 1
   const xpIntoLevel = xp % XP_PER_LEVEL
   const xpPct = Math.round((xpIntoLevel / XP_PER_LEVEL) * 100)
 
@@ -194,14 +202,14 @@ export default function AchievementsPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-900">
+      <div className="flex items-center justify-center min-h-[60vh]">
         <div className="h-8 w-8 animate-spin rounded-full border-4 border-violet-500 border-t-transparent" />
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-900 px-4 py-8 sm:px-8">
+    <div className="">
       <div className="mx-auto max-w-4xl space-y-6">
 
         {/* Header */}

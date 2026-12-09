@@ -101,6 +101,34 @@ single-year sample the two tie, which fits the cold-user pattern above. The pre-
   against the training solver.
 - New users and users whose plans predate recipe IDs get popularity, the cold-start strategy.
 
+### Macro-balance preference (2026-11-20/21, opt-in)
+
+Plan: `PROTOCOL_MACRO_BALANCE.md`, committed before scoring (`3a71040`). Numbers:
+`models/reports/meal_macro_balance.json`, log `outputs/macro_balance_log.txt`.
+
+The variant puts recipes with ≤ 35% of energy from fat first in each calorie band (the upper
+end of the adult range, 20–35%); cuisine stays the outer tier; dietary filters are unchanged.
+
+**A. What is served** (2,000 kcal, 4 meals with sides, 10 recipes per slot, cold start):
+
+| Profile | Fat share, off → on | Carbs | Protein | Mean likes last year |
+|---|---|---|---|---|
+| No restriction | 41.4% → **22.2%** | 39.1% → 54.3% | 19.5% → 23.5% | 11.9 → 6.3 |
+| Vegetarian | 40.0% → **20.4%** | 49.9% → 67.8% | 10.1% → 11.8% | 5.1 → 2.6 |
+| Indian cuisine | 37.7% → **25.6%** | 46.5% → 57.2% | 15.7% → 17.2% | 1.5 → 1.2 |
+
+**B. Accuracy guardrail** (rolling test 2014–2017, 9,146 user-years): Recall@10 0.0235 →
+0.0144, Δ −0.0090 [95% CI −0.0118, −0.0063], a **38.6% relative loss**. NDCG@10 −19.5%.
+
+**Decision (as pre-registered).** Fat falls to ≤ 35% for all three profiles, but the loss is above
+the 25% guardrail, so the option is **not on by default**. It is offered as an opt-in
+("Lower-fat recipes" on the Plan page, saved in the plan preferences). The trade-off is
+real: the lower-fat recipes are ones Food.com users rated less often (about half the likes),
+so they predict what people choose less well.
+
+Vegetarian with the option on runs high in carbohydrate (68%, above the 45–65% range), so
+lower fat alone is not a full macro balance.
+
 ## B. Exercises: content-based recommender (served)
 
 There's no preference data, so these metrics check that the recommender does what it promises.

@@ -216,6 +216,117 @@ def predict_overall(bundle: dict, row: Mapping[str, float]) -> float:
     return float(platt(raw, bundle["platt_a"], bundle["platt_b"]))
 
 
+# ── Round 3: the athlete's own baseline (demos/model3_injury/PROTOCOL_ROUND3.md) ─
+# The baseline is the athlete's week-0 values on event days d-365 ... d-28. The
+# 28-day lag is longer than the dataset's 21-day gap before injury rows, so the
+# gap cannot reach a feature. Training (`training/train_injury_load_round3.py`)
+# and serving (`baseline_from_days`) both finish in `relative_features`.
+BASELINE_LAG_DAYS = 28
+BASELINE_SPAN_DAYS = 365
+BASELINE_MIN_VALUES = 28
+BASELINE_WINDOW_DAYS = BASELINE_SPAN_DAYS + WINDOW_DAYS  # 372 days of history at most
+Z_CLIP = 5.0
+SD_FLOOR = {"sessions": 1.0, "rest_days": 1.0, "km": 5.0, "max_km_day": 2.0, "alt_hours": 0.5, "strength": 0.5}
+REL_FEATURES = [f"base_{v}" for v in WEEK_VARIABLES] + [
+    f"z_{v}_w{w}" for w in range(WEEKS) for v in WEEK_VARIABLES
+]
+WEEK_REL_FEATURES = WEEK_FEATURES + REL_FEATURES
+
+
+def relative_features(weeks: Mapping, mean: Mapping, sd: Mapping, count) -> dict:
+    """The 24 REL features from the three weekly summaries and the baseline statistics.
+
+    `weeks` holds `{v}_w{0,1,2}`; `mean` / `sd` hold the baseline mean and SD of `{v}_w0`
+    per variable; `count` is the number of baseline values. Scalars or arrays.
+    With fewer than BASELINE_MIN_VALUES values: base = the mean of the three weeks and
+    every z = 0 ("assume this is your normal").
+    """
+    have = np.asarray(count, dtype=float) >= BASELINE_MIN_VALUES
+    out: dict = {}
+    for v in WEEK_VARIABLES:
+        recent = [np.asarray(weeks[f"{v}_w{w}"], dtype=float) for w in range(WEEKS)]
+        mu = np.where(have, np.nan_to_num(np.asarray(mean[v], dtype=float)), sum(recent) / WEEKS)
+        scale = np.maximum(np.nan_to_num(np.asarray(sd[v], dtype=float)), SD_FLOOR[v])
+        out[f"base_{v}"] = mu
+        for w in range(WEEKS):
+            z = np.clip((recent[w] - mu) / scale, -Z_CLIP, Z_CLIP)
+            out[f"z_{v}_w{w}"] = np.where(have, z, 0.0)
+    return {k: (float(v) if np.ndim(v) == 0 else v) for k, v in out.items()}
+
+
+def _day_values(days: list[Mapping[str, float]]) -> dict[str, np.ndarray]:
+    """Per-day values in the round-1 mapping (as `weeks_from_days`)."""
+    sessions = np.array([min(max(float(d.get("sessions", 0) or 0), 0.0), SESSIONS_MAX) for d in days])
+    return {
+        "sessions": sessions,
+        "rest_days": (sessions == 0).astype(float),
+        "km": np.array([max(float(d.get("total_km", 0) or 0), 0.0) for d in days]),
+        "alt_hours": np.array([max(float(d.get("alt_hours", 0) or 0), 0.0) for d in days]),
+        "strength": np.array([float(float(d.get("strength", 0) or 0) > 0) for d in days]),
+    }
+
+
+def baseline_from_days(days: list[Mapping[str, float]]) -> tuple[dict, dict, int]:
+    """FitFusion's history (oldest first, ending yesterday) -> baseline mean, SD, count.
+
+    Each calendar day d' with offset -365 ... -28 (yesterday is -1) whose 7 preceding
+    days are all in `days` contributes the week-0 summary of d'-7 ... d'-1.
+    """
+    n = len(days)
+    values = _day_values(days)
+    # Index of day with offset o is n + o. Event day d' needs indices n+o-7 ... n+o-1 >= 0.
+    offsets = [o for o in range(-BASELINE_SPAN_DAYS, -BASELINE_LAG_DAYS + 1) if n + o - WINDOW_DAYS >= 0]
+    summaries: dict[str, list[float]] = {v: [] for v in WEEK_VARIABLES}
+    for o in offsets:
+        lo, hi = n + o - WINDOW_DAYS, n + o
+        for v in ("sessions", "rest_days", "km", "alt_hours", "strength"):
+            summaries[v].append(float(values[v][lo:hi].sum()))
+        summaries["max_km_day"].append(float(values["km"][lo:hi].max()))
+    count = len(offsets)
+    mean = {v: float(np.mean(s)) if s else 0.0 for v, s in summaries.items()}
+    sd = {v: float(np.std(s)) if s else 0.0 for v, s in summaries.items()}
+    return mean, sd, count
+
+
+def week_rel_from_days(days: list[Mapping[str, float]]) -> tuple[dict[str, float], int]:
+    """The 46 round-3 features from up to BASELINE_WINDOW_DAYS days, and the baseline count."""
+    if len(days) < WEEK_WINDOW_DAYS:
+        raise ValueError(f"need at least {WEEK_WINDOW_DAYS} days, got {len(days)}")
+    weeks = weeks_from_days(days[-WEEK_WINDOW_DAYS:])
+    mean, sd, count = baseline_from_days(days[-BASELINE_WINDOW_DAYS:])
+    row = {**weeks, **relative_features(weeks, mean, sd, count)}
+    return {name: float(row[name]) for name in WEEK_REL_FEATURES}, count
+
+
+class BaggedXGB:
+    """Lövdal-style bagging: each bag = all positives + `ratio` x as many negatives
+    (without replacement); the prediction is the mean of the bags' probabilities."""
+
+    def __init__(self, max_depth: int, n_estimators: int = 100, bags: int = 10, ratio: int = 5, seed: int = 42):
+        self.max_depth, self.n_estimators, self.bags, self.ratio, self.seed = max_depth, n_estimators, bags, ratio, seed
+        self.models_: list = []
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "BaggedXGB":
+        from xgboost import XGBClassifier
+
+        pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
+        self.models_ = []
+        for b in range(self.bags):
+            rng = np.random.default_rng(self.seed + b)
+            take = rng.choice(neg, size=min(len(neg), self.ratio * len(pos)), replace=False)
+            idx = np.concatenate([pos, take])
+            model = XGBClassifier(
+                max_depth=self.max_depth, n_estimators=self.n_estimators, learning_rate=0.03, subsample=0.8,
+                colsample_bytree=0.8, min_child_weight=5, eval_metric="logloss", random_state=self.seed + b, n_jobs=4,
+            )
+            self.models_.append(model.fit(X[idx], y[idx]))
+        return self
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        p = np.mean([m.predict_proba(X)[:, 1] for m in self.models_], axis=0)
+        return np.column_stack([1 - p, p])
+
+
 # ── Region rules (fixed in PROTOCOL.md before any result was seen) ───────────
 RECORDED_ELEVATED = 0.9
 RECORDED = 0.6

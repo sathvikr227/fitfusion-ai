@@ -11,13 +11,11 @@ import {
   LineChart,
   CircleHelp,
   UserCog,
-  Sparkles,
   Menu,
   X,
   ScanLine,
   Sun,
   Moon,
-  Star,
   Timer,
   Calculator,
   CheckSquare,
@@ -54,6 +52,36 @@ function ThemeToggle({
   )
 }
 
+function NavLink({
+  href,
+  name,
+  icon: Icon,
+  active,
+  onNavigate,
+}: {
+  href: string
+  name: string
+  icon: React.ElementType
+  active: boolean
+  onNavigate: () => void
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors duration-150 ${
+        active
+          ? "bg-gradient-to-r from-purple-600 to-cyan-500 text-white shadow-md shadow-purple-500/20"
+          : "text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
+      }`}
+    >
+      <Icon className="h-[18px] w-[18px] shrink-0" />
+      <span className="flex-1">{name}</span>
+    </Link>
+  )
+}
+
 export default function DashboardLayout({
   children,
 }: {
@@ -66,55 +94,48 @@ export default function DashboardLayout({
 
   React.useEffect(() => setMounted(true), [])
 
-  const navItems = [
-    { name: "Home", href: "/dashboard/home", icon: LayoutDashboard },
-    { name: "Today", href: "/dashboard/today", icon: CalendarCheck },
-    { name: "AI Coach", href: "/dashboard/assistant", icon: MessageCircle },
-    { name: "Plan & AI", href: "/dashboard/plan", icon: Bot },
-    { name: "Progress", href: "/dashboard/progress", icon: ClipboardList },
-    { name: "Analytics", href: "/dashboard/analytics", icon: LineChart },
-    { name: "Pose Tracker", href: "/dashboard/pose", icon: ScanLine },
-    { name: "Timer", href: "/dashboard/timer", icon: Timer },
-    { name: "Tools", href: "/dashboard/tools", icon: Calculator },
-    { name: "Habits", href: "/dashboard/habits", icon: CheckSquare },
-    { name: "Achievements", href: "/dashboard/achievements", icon: Trophy },
-    { name: "Vitals", href: "/dashboard/vitals", icon: Heart },
-    { name: "Supplements", href: "/dashboard/supplements", icon: Pill },
-    { name: "Injuries", href: "/dashboard/injuries", icon: AlertTriangle },
-    { name: "Help", href: "/dashboard/help", icon: CircleHelp },
-    { name: "Profile", href: "/dashboard/profile", icon: UserCog },
+  // Grouped so sixteen destinations scan quickly instead of one long list.
+  const navGroups = [
+    {
+      label: null,
+      items: [
+        { name: "Home", href: "/dashboard/home", icon: LayoutDashboard },
+        { name: "Today", href: "/dashboard/today", icon: CalendarCheck },
+        { name: "My Plan", href: "/dashboard/plan", icon: Bot },
+        { name: "AI Coach", href: "/dashboard/assistant", icon: MessageCircle },
+      ],
+    },
+    {
+      label: "Track",
+      items: [
+        { name: "Progress", href: "/dashboard/progress", icon: ClipboardList },
+        { name: "Analytics", href: "/dashboard/analytics", icon: LineChart },
+        { name: "Habits", href: "/dashboard/habits", icon: CheckSquare },
+        { name: "Vitals", href: "/dashboard/vitals", icon: Heart },
+        { name: "Injuries", href: "/dashboard/injuries", icon: AlertTriangle },
+        { name: "Supplements", href: "/dashboard/supplements", icon: Pill },
+        { name: "Achievements", href: "/dashboard/achievements", icon: Trophy },
+      ],
+    },
+    {
+      label: "Train",
+      items: [
+        { name: "Pose Tracker", href: "/dashboard/pose", icon: ScanLine },
+        { name: "Timer", href: "/dashboard/timer", icon: Timer },
+        { name: "Tools", href: "/dashboard/tools", icon: Calculator },
+        { name: "Help & Recipes", href: "/dashboard/help", icon: CircleHelp },
+      ],
+    },
   ]
+  const navItems = [...navGroups.flatMap((g) => g.items), { name: "Profile", href: "/dashboard/profile", icon: UserCog }]
 
   const isActive = (href: string) => {
     return pathname === href || pathname.startsWith(`${href}/`)
   }
 
-  const NavButton = ({
-    href,
-    name,
-    icon: Icon,
-  }: {
-    href: string
-    name: string
-    icon: React.ElementType
-  }) => {
-    const active = isActive(href)
-    return (
-      <Link
-        href={href}
-        onClick={() => setMobileOpen(false)}
-        aria-current={active ? "page" : undefined}
-        className={`flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-sm font-medium transition-all duration-200 ${
-          active
-            ? "bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 text-white shadow-lg shadow-cyan-500/20"
-            : "text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white"
-        }`}
-      >
-        <Icon className="h-5 w-5 shrink-0" />
-        <span className="flex-1">{name}</span>
-      </Link>
-    )
-  }
+  const navLink = (item: { href: string; name: string; icon: React.ElementType }) => (
+    <NavLink key={item.href} {...item} active={isActive(item.href)} onNavigate={() => setMobileOpen(false)} />
+  )
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-white via-slate-50 to-blue-50 dark:from-slate-950 dark:via-slate-900 dark:to-slate-950 text-slate-900 dark:text-slate-100">
@@ -155,10 +176,8 @@ export default function DashboardLayout({
 
         {mobileOpen && (
           <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-4">
-            <nav className="space-y-2">
-              {navItems.map((item) => (
-                <NavButton key={item.href} href={item.href} name={item.name} icon={item.icon} />
-              ))}
+            <nav className="space-y-1">
+              {navItems.map(navLink)}
             </nav>
           </div>
         )}
@@ -166,50 +185,39 @@ export default function DashboardLayout({
 
       <div className="flex min-h-screen">
 
-        {/* SIDEBAR */}
-        <aside className="hidden w-80 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 px-5 py-6 backdrop-blur-xl md:flex md:flex-col md:justify-between">
-
-          {/* TOP */}
-          <div>
-            <div className="mb-10 flex items-center justify-between">
-              <Link
-                href="/dashboard/home"
-                aria-label="FitFusion home"
-                className="flex items-center gap-4 text-left"
-              >
-                <div className="flex h-14 w-14 items-center justify-center rounded-3xl bg-gradient-to-r from-purple-600 via-indigo-600 to-cyan-500 text-2xl font-bold text-white">
-                  F
-                </div>
-                <div>
-                  <h1 className="text-2xl font-extrabold">FitFusion</h1>
-                  <p className="text-sm text-slate-500 dark:text-slate-400">AI fitness companion</p>
-                </div>
-              </Link>
-              <ThemeToggle
-                mounted={mounted}
-                isDark={theme === "dark"}
-                onToggle={() => setTheme(theme === "dark" ? "light" : "dark")}
-              />
-            </div>
-
-            <nav className="space-y-3">
-              {navItems.map((item) => (
-                <NavButton key={item.href} href={item.href} name={item.name} icon={item.icon} />
-              ))}
-            </nav>
+        {/* SIDEBAR — sticky, so it stays put while long pages scroll */}
+        <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-900/85 backdrop-blur-xl md:flex">
+          <div className="flex items-center justify-between px-4 pb-4 pt-5">
+            <Link href="/dashboard/home" aria-label="FitFusion home" className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-purple-600 to-cyan-500 text-base font-bold text-white">
+                F
+              </div>
+              <span className="text-lg font-extrabold tracking-tight">FitFusion</span>
+            </Link>
+            <ThemeToggle
+              mounted={mounted}
+              isDark={theme === "dark"}
+              onToggle={() => setTheme(theme === "dark" ? "light" : "dark")}
+            />
           </div>
 
-          {/* BOTTOM */}
-          <div className="mt-10">
-            <div className="rounded-3xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 p-4">
-              <div className="mb-2 flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-purple-600" />
-                <p className="font-semibold text-slate-900 dark:text-slate-100">Stay consistent</p>
+          <nav className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
+            {navGroups.map((group, gi) => (
+              <div key={gi}>
+                {group.label && (
+                  <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                    {group.label}
+                  </p>
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map(navLink)}
+                </div>
               </div>
-              <p className="text-xs text-slate-600 dark:text-slate-400">
-                Small progress every day leads to big results. Keep logging and keep moving.
-              </p>
-            </div>
+            ))}
+          </nav>
+
+          <div className="border-t border-slate-200 p-3 dark:border-slate-800">
+            {navLink({ href: "/dashboard/profile", name: "Profile", icon: UserCog })}
           </div>
         </aside>
 
