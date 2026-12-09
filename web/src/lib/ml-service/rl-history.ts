@@ -19,11 +19,15 @@ const ACTIONS: RLAction[] = ["REDUCE", "MAINTAIN", "INCREASE"]
 
 type StoredPlan = { plan?: unknown; created_at?: unknown }
 type StoredRl = { action?: unknown; intensity_delta?: unknown }
+type StoredMeta = { rl?: StoredRl; generated_at?: unknown }
+
+function metaOf(row: StoredPlan): StoredMeta | null {
+  const plan = typeof row.plan === "string" ? safeParse(row.plan) : row.plan
+  return (plan as { ml_meta?: StoredMeta } | null)?.ml_meta ?? null
+}
 
 function rlOf(row: StoredPlan): StoredRl | null {
-  const plan = typeof row.plan === "string" ? safeParse(row.plan) : row.plan
-  const meta = (plan as { ml_meta?: { rl?: StoredRl } } | null)?.ml_meta
-  return meta?.rl ?? null
+  return metaOf(row)?.rl ?? null
 }
 
 function safeParse(text: string): unknown {
@@ -40,10 +44,23 @@ export function replanState(plans: StoredPlan[]): {
   previous_action: RLAction
   replans: number
 } {
-  const decisions = plans
-    .map((row) => ({ at: String(row.created_at ?? ""), rl: rlOf(row) }))
-    .filter((d): d is { at: string; rl: StoredRl } => d.rl !== null && ACTIONS.includes(d.rl.action as RLAction))
-    .sort((a, b) => a.at.localeCompare(b.at))
+  // A freshly generated plan (no ml_meta) is back at intensity 1.0, so only
+  // replans after the latest one count. A decision copied into a later plan
+  // version (meal swap, "Modify with AI") counts once, by its generated_at.
+  // Before 2026-12-09 every replan ever counted, so test check-ins kept
+  // lowering the agent's input even after a Regenerate.
+  const sorted = [...plans].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")))
+  let lastFresh = -1
+  sorted.forEach((row, i) => {
+    const plan = typeof row.plan === "string" ? safeParse(row.plan) : row.plan
+    if (plan && typeof plan === "object" && metaOf(row) === null) lastFresh = i
+  })
+  const seen = new Set<string>()
+  const decisions = sorted
+    .slice(lastFresh + 1)
+    .map((row) => ({ at: String(row.created_at ?? ""), id: String(metaOf(row)?.generated_at ?? row.created_at ?? ""), rl: rlOf(row) }))
+    .filter((d): d is { at: string; id: string; rl: StoredRl } => d.rl !== null && ACTIONS.includes(d.rl.action as RLAction))
+    .filter((d) => (seen.has(d.id) ? false : (seen.add(d.id), true)))
 
   let intensity = 1
   for (const { rl } of decisions) {

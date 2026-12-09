@@ -17,7 +17,7 @@ const GENERIC = new Set([
   "easy", "best", "simple", "basic", "quick", "homemade", "style", "recipe", "healthy", "light",
   "minute", "minutes", "the", "and", "with", "from", "for", "low", "fat", "free", "classic", "super",
   "favorite", "perfect", "ultimate", "awesome", "yummy", "delicious", "copycat", "mom", "moms", "grandma",
-  "baked", "fried", "grilled", "fresh", "spicy", "sweet", "hot", "cold", "crock", "pot",
+  "baked", "fried", "grilled", "fresh", "spicy", "sweet", "hot", "cold", "crock", "pot", "serving", "servings",
 ])
 
 /** Significant, singular words of a dish name: "Gram Edna's Fluffy Pancakes" -> fluffy, pancake. */
@@ -30,6 +30,8 @@ export function dishWords(name: string): string[] {
         .split(/[^a-z]+/)
         .filter((w) => w.length >= 4 && !GENERIC.has(w))
         .map((w) => w.replace(/(ies)$/, "y").replace(/(oes|ches|shes|sses)$/, (m) => m.slice(0, -2)).replace(/s$/, ""))
+        // Spelling variants of one dish count as the same word.
+        .map((w) => ({ omelette: "omelet", parantha: "paratha", dosai: "dosa", idly: "idli", dhal: "dal", dahl: "dal" })[w] ?? w)
     )
   )
 }
@@ -115,10 +117,37 @@ export function buildWeeklyMenu(slots: MenuSlot[]): MenuMeal[][] {
 }
 
 /** "gram edna s fluffy pancakes" -> "Gram Edna's Fluffy Pancakes" (Food.com strips apostrophes). */
-export function recipeTitle(name: string): string {
-  return String(name ?? "")
+// Food.com titles are user-submitted: "terry s honey curry chicken",
+// "charishma s very tasty bhindi masala", "spiced sour surprise onion n
+// yogurt". The plan shows the dish, not the uploader or the sales pitch.
+const POSSESSIVE_LEAD = /^(?:[a-z]+ ){0,2}[a-z]+ s (?=[a-z])/
+const FILLER =
+  /\b(?:(?:my )?(?:mom|mum|mommy|mummy|grandma|granny|nani|dadi) s (?:version|favou?rite|recipe|special)|my version|we love|everyone loves|oh my god|these are|easy and delicious|quick (?:and|n) easy|easy peasy|very tasty|mouth watering|most excellent|the best|best ever|out of this world|to die for|perfect|surprise|homemade|home made|copycat|restaurant style|delicious|yummy|tasty|fabulous|awesome|amazing|super easy|easiest|easy|quick)\b/g
+
+/** A clean dish name from a Food.com title; the original if cleaning leaves too little. */
+export function cleanRecipeName(name: string): string {
+  const raw = String(name ?? "").toLowerCase().replace(/\s+/g, " ").trim()
+  const cleaned = raw
+    .replace(POSSESSIVE_LEAD, "")
+    .replace(FILLER, " ")
+    .replace(/\bn\b/g, "and")
+    .replace(/\bwhole foods\b/g, " ")
+    // "kali dal dahl dhal daal": one spelling is enough.
+    .replace(/\b(dal|dahl|dhal|daal)(?: (?:dal|dahl|dhal|daal))+\b/g, "$1")
+    .replace(/\bs\b/g, " ")
+    .replace(/ (?:in|on|from) (?:the |a |your )?(?:oven|crock ?pot|slow cooker|microwave|pressure cooker|instant pot|cosmos|world)$/, "")
     .replace(/\s+/g, " ")
+    .replace(/^(?:and|with|in|of|the) |(?: and| with| in| of| the)$/g, "")
     .trim()
+  return cleaned.length >= 3 ? cleaned : raw
+}
+
+const SMALL_WORDS = new Set(["and", "with", "in", "of", "on", "or", "the", "a", "an", "for", "ka", "ki", "ke"])
+
+export function recipeTitle(name: string): string {
+  return cleanRecipeName(name)
     .replace(/\b([a-z]+) s\b/gi, "$1's")
-    .replace(/(^|[\s(/-])([a-z])/g, (_m, pre: string, c: string) => pre + c.toUpperCase())
+    .replace(/(^|[\s(/-])([a-z]+)/g, (_m, pre: string, word: string) =>
+      pre + (pre !== "" && SMALL_WORDS.has(word) ? word : word.charAt(0).toUpperCase() + word.slice(1))
+    )
 }

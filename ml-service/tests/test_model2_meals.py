@@ -239,3 +239,56 @@ def test_macro_balance_keeps_cuisine_as_the_outer_tier():
     lunch = next(m for m in out["meals"] if m["slot"] == "lunch")["recipes"]
     indian = [r["cuisine"] == "indian" for r in lunch]
     assert indian == sorted(indian, reverse=True)
+
+
+# ── Indian preference (2026-12-09) ───────────────────────────────────────────
+INDIAN_DAY = {"meals": [{"slot": "breakfast", "kcal_target": 650}, {"slot": "lunch", "kcal_target": 650},
+                        {"slot": "side", "kcal_target": 217}, {"slot": "dinner", "kcal_target": 488},
+                        {"slot": "side", "kcal_target": 162}], "per_meal": 10, "cuisine": "indian"}
+
+
+def test_indian_preference_never_serves_beef_or_pork():
+    from app.routers.recommend import INDIA_EXCLUDED
+
+    for liked in ([], history(20)):
+        recipes = [r for m in post(**INDIAN_DAY, liked_recipe_ids=liked)["meals"] for r in m["recipes"]]
+        assert recipes
+        for r in recipes:
+            assert not INDIA_EXCLUDED.search(r["name"]), r["name"]
+            assert not any(INDIA_EXCLUDED.search(i) for i in r["ingredients"]), (r["name"], r["ingredients"])
+
+
+def test_indian_preference_fills_every_slot_with_indian_dishes():
+    meals = post(**INDIAN_DAY)["meals"]
+    for m in meals:
+        indian = sum(r["cuisine"] == "indian" for r in m["recipes"])
+        assert indian >= 7, (m["slot"], [r["name"] for r in m["recipes"]])
+
+
+def test_indian_breakfast_servings_scale_kcal_and_macros():
+    from app.routers.recommend import with_servings
+
+    frame = catalog()[catalog()["kcal"].between(200, 260)].head(3)
+    scaled = with_servings(frame, 650)
+    assert list(scaled["servings"]) == [3, 3, 3] or all(scaled["servings"] >= 2)
+    assert np.allclose(scaled["kcal"].to_numpy(), frame["kcal"].to_numpy() * scaled["servings"].to_numpy())
+    assert np.allclose(scaled["protein_g"].to_numpy(), frame["protein_g"].to_numpy() * scaled["servings"].to_numpy())
+    breakfast = post(**INDIAN_DAY)["meals"][0]["recipes"]
+    assert any(r["servings"] > 1 for r in breakfast)
+    assert all(650 * 0.5 <= r["kcal"] <= 650 * 1.5 for r in breakfast)
+
+
+def test_indian_preference_keeps_vegetarian_and_gluten_free_filters():
+    flags = catalog().set_index("recipe_id")
+    for restriction, flag in (("vegetarian", "is_vegetarian"), ("gluten_free", "is_gluten_free")):
+        for m in post(**INDIAN_DAY, dietary_restrictions=[restriction])["meals"]:
+            assert all(bool(flags.loc[r["recipe_id"], flag]) for r in m["recipes"]), restriction
+
+
+def test_indian_preference_puts_recognisable_dishes_first():
+    from app.routers.recommend import INDIAN_DISH_NAMES
+
+    meals = post(**INDIAN_DAY, liked_recipe_ids=history(30))["meals"]
+    for m in meals[1:]:  # lunch, sides, dinner
+        known = sum(bool(INDIAN_DISH_NAMES.search(r["name"])) for r in m["recipes"][:7])
+        assert known >= 6, (m["slot"], [r["name"] for r in m["recipes"][:7]])

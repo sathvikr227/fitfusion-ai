@@ -75,7 +75,7 @@ export default function PlanTabs(props: Props) {
                 : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
             }`}
           >
-            {t === "workouts" ? "🏋️ Workouts" : "🥗 Meals"}
+            {t === "workouts" ? "Workouts" : "Meals"}
           </button>
         ))}
       </div>
@@ -131,7 +131,7 @@ export default function PlanTabs(props: Props) {
 
             {rest ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-400">
-                😴 Rest day — recovery is part of the plan. A light walk or stretching is fine.
+                Rest day — recovery is part of the plan. A light walk or stretching is fine.
               </div>
             ) : (
               <ol className="space-y-2">
@@ -170,7 +170,7 @@ export default function PlanTabs(props: Props) {
                       </div>
                       {expanded === key && (
                         <p className="mt-2 rounded-xl bg-purple-50 px-3 py-2 text-xs leading-relaxed text-purple-700 dark:bg-purple-900/30 dark:text-purple-300">
-                          💡 {props.getExerciseTip(ex.name)}
+                          {props.getExerciseTip(ex.name)}
                         </p>
                       )}
                     </li>
@@ -260,7 +260,7 @@ export default function PlanTabs(props: Props) {
                                     <span className="mr-1.5 rounded bg-cyan-50 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-300">Side</span>
                                   )}
                                   {item.food}
-                                  {item.minutes ? <span className="ml-2 text-xs font-normal text-slate-400">⏱ {item.minutes} min</span> : null}
+                                  {item.minutes ? <span className="ml-2 text-xs font-normal text-slate-400">{item.minutes} min</span> : null}
                                   {hasIngredients && <span className="ml-1 text-xs font-normal text-slate-400">{openItem === key ? "▲" : "▼"}</span>}
                                 </button>
                                 <span className="shrink-0 text-xs font-semibold text-slate-700 dark:text-slate-200">{Number(item.calories) || 0} kcal</span>

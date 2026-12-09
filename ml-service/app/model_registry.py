@@ -127,6 +127,10 @@ class ModelRegistry:
                 raise KeyError(f"{MEAL_CATALOG_ARTIFACT} has no 'catalog'")
             self.recommender = bundle
             log.info("loaded meal catalog (%d recipes, %s)", len(bundle["catalog"]), bundle.get("method"))
+            # Indian-preference ingredient flags, so the first request is not slow.
+            from .routers.recommend import india_flags
+
+            india_flags(bundle["catalog"])
         except Exception as exc:  # noqa: BLE001
             self.errors["recommender"] = str(exc)
             log.exception("failed to load %s", MEAL_CATALOG_ARTIFACT)

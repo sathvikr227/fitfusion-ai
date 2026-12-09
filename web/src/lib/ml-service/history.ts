@@ -62,6 +62,38 @@ const WEEK_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
  * inclusive), matching plan days to dates by weekday name. Returns null when
  * the plan has no weekday-named days to match.
  */
+/**
+ * Exercises scheduled from `from` to `to` (YYYY-MM-DD), each day counted
+ * against the plan that was active that day: the newest plan created on or
+ * before it, else the oldest plan known. `plans` may be in any order.
+ *
+ * Until 2026-12-09 the window started at the latest plan's creation, so every
+ * Regenerate or Check-In reset the week: after a replan the same day a user
+ * who did 95% of the week saw "38%" (today's ticks only).
+ */
+export function plannedExercisesOverDays(plans: Array<{ plan: unknown; created_at: string }>, from: string, to: string): number | null {
+  const parsed = plans
+    .map((p) => ({ day: String(p.created_at).slice(0, 10), plan: typeof p.plan === "string" ? safeParse(p.plan) : p.plan }))
+    .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+  if (parsed.length === 0) return null
+  let total = 0
+  let known = false
+  const cursor = new Date(`${from}T00:00:00Z`)
+  const end = new Date(`${to}T00:00:00Z`)
+  while (cursor <= end) {
+    const day = cursor.toISOString().slice(0, 10)
+    let active = parsed[0]
+    for (const p of parsed) if (p.day <= day) active = p
+    const count = plannedExerciseCount(active.plan, day, day)
+    if (count !== null) {
+      total += count
+      known = true
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
+  }
+  return known ? total : null
+}
+
 export function plannedExerciseCount(plan: any, from: string, to: string): number | null {
   const days: any[] = Array.isArray(plan?.workout_plan) ? plan.workout_plan : []
   const byName = new Map<string, number>()
@@ -144,7 +176,7 @@ export async function buildUserHistory(
 
       supabase
         .from("profiles")
-        .select("goal, weight, height, age, activity_level, injuries, rest_days_per_week, days_off, dietary_restrictions, diet_preference")
+        .select("goal, weight, height, age, activity_level, injuries, rest_days_per_week, days_off, dietary_restrictions, diet_preference, training_style")
         .eq("id", userId)
         .maybeSingle(),
 
@@ -218,13 +250,15 @@ export async function buildUserHistory(
   // exercises someone ticked, so dividing by rows alone reads 2-of-2 as 100%.
   const today = daysAgo(0)
   const doneRows = executionRows.filter((r: any) => r.done)
-  const rawPlan = planRes.data?.plan
-  const latestPlan = typeof rawPlan === "string" ? safeParse(rawPlan) : rawPlan
-  const planStart = planRes.data?.created_at ? String(planRes.data.created_at).slice(0, 10) : since
-  const windowStart = planStart > since ? planStart : since
+  // Each day of the last week is counted against the plan active that day, so
+  // regenerating or checking in does not reset the week.
+  const windowStart = since
   const tickedToday = executionRows.some((r: any) => String(r.date) === today)
   const windowEnd = tickedToday ? today : daysAgo(1)
-  const planned = windowEnd >= windowStart ? plannedExerciseCount(latestPlan, windowStart, windowEnd) : 0
+  const knownPlans = ((replansRes.data ?? []) as Array<{ plan: unknown; created_at: string }>).length > 0
+    ? (replansRes.data as Array<{ plan: unknown; created_at: string }>)
+    : planRes.data ? [planRes.data as { plan: unknown; created_at: string }] : []
+  const planned = windowEnd >= windowStart ? plannedExercisesOverDays(knownPlans, windowStart, windowEnd) : 0
 
   let completionRate: number
   let completionSource: UserHistory["completionSource"]

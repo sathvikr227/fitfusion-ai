@@ -84,3 +84,70 @@ test("duplicates and high-risk moves are removed; repeat days differ", async () 
   const second = fitExerciseCount([], 6, { dayType: "Push", rotate: 1 }).map((e) => e.name)
   assert.notDeepEqual(first, second)
 })
+
+import { mergeReplanWeek, topUpWeek } from "./workout-volume.ts"
+
+const ex = (names) => names.map((name) => ({ name, sets: 3, reps: 10 }))
+
+test("replan merge rejects repeated movements (Weekly Check-In wrote Leg Extension x5, 2026-12-09)", () => {
+  const previous = [
+    { day: "Wednesday", type: "Legs", exercises: ex(["Barbell Back Squat", "Romanian Deadlift", "Leg Press", "Walking Lunges", "Leg Curl", "Standing Calf Raises", "Leg Extension"]) },
+    { day: "Sunday", type: "Rest", exercises: [] },
+  ]
+  const llm = [
+    { day: "Wednesday", type: "Legs", exercises: ex(["Leg Extension", "Leg Extension", "Leg Extension", "Leg Extension", "Leg Extension", "Calf Raise", "Leg Extension"]) },
+    { day: "Sunday", type: "Rest", exercises: [] },
+  ]
+  const { plan } = mergeReplanWeek(previous, llm)
+  const names = plan[0].exercises.map((e) => e.name.toLowerCase())
+  assert.equal(names.length, 7)
+  assert.equal(new Set(names).size, 7)
+  assert.equal(names.filter((n) => n.includes("leg extension")).length, 1)
+  assert.equal(plan[0].type, "Legs")
+  assert.equal(plan[1].type, "Rest")
+})
+
+test("replan merge keeps a sensible swap and the previous sets/reps", () => {
+  const previous = [{ day: "Monday", type: "Push", exercises: [{ name: "Barbell Bench Press", sets: 4, reps: 8 }, { name: "Dips", sets: 3, reps: 10 }, { name: "Lateral Raises", sets: 3, reps: 15 }] }]
+  const llm = [{ day: "Monday", type: "Push", exercises: [{ name: "Incline Dumbbell Press", sets: 9, reps: 30 }, { name: "Dips", sets: 3, reps: 10 }, { name: "Lateral Raises", sets: 3, reps: 15 }] }]
+  const { plan, swaps } = mergeReplanWeek(previous, llm)
+  assert.equal(swaps, 1)
+  assert.deepEqual(plan[0].exercises[0], { name: "Incline Dumbbell Press", sets: 4, reps: 8 })
+})
+
+test("replan merge without an LLM rewrite repairs a week that already has duplicates", () => {
+  const previous = [{ day: "Friday", type: "Full Body", exercises: ex(["Leg Extension", "Dumbbell Shoulder Press", "Dumbbell Shoulder Press", "Push-ups", "Leg Extension"]) }]
+  const { plan } = mergeReplanWeek(previous, null)
+  const names = plan[0].exercises.map((e) => e.name)
+  assert.equal(names.length, 5)
+  assert.equal(new Set(names).size, 5)
+})
+
+test("top-up refills an injury-stripped day without the blocked area", () => {
+  const stripped = [{ day: "Wednesday", type: "Legs", exercises: ex(["Romanian Deadlift"]) }]
+  const out = topUpWeek(stripped, [6], { isBlocked: (n) => /squat|lunge|leg press|extension|step/i.test(n) })
+  assert.equal(out[0].exercises.length, 6)
+  assert.ok(out[0].exercises.every((e) => !/squat|lunge|leg press|extension|step/i.test(e.name)))
+})
+
+import { enforceStrengthDay } from "./workout-volume.ts"
+import { separateConsecutiveFocus } from "./plan-structure.ts"
+
+test("strength days drop plyometric and balance drills", () => {
+  const out = enforceStrengthDay(ex(["Barbell Back Squat", "Box Jump", "Balance Board", "Romanian Deadlift"]), { dayType: "Lower" })
+  assert.deepEqual(out.map((e) => e.name), ["Barbell Back Squat", "Romanian Deadlift"])
+})
+
+test("Upper and Upper Body are not scheduled back to back", () => {
+  const week = [
+    { day: "Mon", type: "Push", exercises: ex(["a"]) },
+    { day: "Tue", type: "Pull", exercises: ex(["b"]) },
+    { day: "Wed", type: "Legs", exercises: ex(["c"]) },
+    { day: "Thu", type: "Upper Body", exercises: ex(["d"]) },
+    { day: "Fri", type: "Upper", exercises: ex(["e"]) },
+    { day: "Sat", type: "Lower", exercises: ex(["f"]) },
+    { day: "Sun", type: "Rest", exercises: [] },
+  ]
+  const out = separateConsecutiveFocus(week).map((d) => d.type)
+  for (let i = 1; i < out.length; i++) assert.ok(!(/upper/i.test(out[i]) && /upper/i.test(out[i - 1])), out.join(","))
+})

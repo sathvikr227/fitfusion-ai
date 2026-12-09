@@ -156,6 +156,9 @@ class RecommendedRecipe(MLModel):
     # Weighted contribution of each hybrid signal (popularity, als, text) to
     # this recipe's score; empty when the hybrid is not loaded.
     score_breakdown: dict[str, float] = Field(default_factory=dict)
+    # Servings in this portion; kcal and macros are already multiplied by it.
+    # Above 1 only for Indian breakfast dishes scaled up to the calorie band.
+    servings: int = 1
 
 
 class MealRecommendation(MLModel):

@@ -39,3 +39,14 @@ test("plans stored as JSON text are read too, malformed ones are skipped", () =>
   ]
   assert.deepEqual(replanState(rows), { planned_intensity: 1.15, previous_action: "INCREASE", replans: 1 })
 })
+
+test("a regenerated plan resets planned intensity; copied decisions count once", () => {
+  const replan = (at, action, delta, gen = at) => ({ created_at: at, plan: { ml_meta: { generated_at: gen, rl: { action, intensity_delta: delta } } } })
+  const fresh = (at) => ({ created_at: at, plan: { workout_plan: [] } })
+  const rows = [replan("2026-12-01", "REDUCE", -0.15), replan("2026-12-02", "REDUCE", -0.15), fresh("2026-12-03"), replan("2026-12-04", "INCREASE", 0.15)]
+  assert.deepEqual(replanState(rows), { planned_intensity: 1.15, previous_action: "INCREASE", replans: 1 })
+  // A meal swap saved a copy of the 12-04 replan: still one decision.
+  const copied = [...rows, replan("2026-12-05", "INCREASE", 0.15, "2026-12-04")]
+  assert.equal(replanState(copied).planned_intensity, 1.15)
+  assert.deepEqual(replanState([fresh("2026-12-06")]), { planned_intensity: 1, previous_action: "MAINTAIN", replans: 0 })
+})

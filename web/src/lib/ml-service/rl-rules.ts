@@ -45,3 +45,40 @@ export function ruleBasedAction(input: RuleInput): RLAction {
         : "MAINTAIN"
   return safeAction(action, input)
 }
+
+// ── Subjective fatigue (Weekly Check-In) ─────────────────────────────────────
+//
+// The PPO agent's state has no input for how the week felt: a user who did 95%
+// of the plan but rated it 2/5 and wrote "still felt fatigued" got MAINTAIN.
+// The agent cannot be retrained on this tonight (the simulator has no rating
+// signal), so it is a rule applied after the agent, like the safety mask:
+//   1 signal  -> never INCREASE
+//   2+        -> REDUCE (-15%)
+// Signals: a rating of 2/5 or lower, energy "Low", fatigue words in the notes.
+// Added 2026-12-09 after user review.
+
+const FATIGUE_WORDS =
+  /\b(?:fatigue|fatigued|tired|tiring|exhausted|exhaustion|drained|worn out|burn(?:ed|t)? ?out|no energy|low energy|lethargic|sluggish|overtrained|overtraining|sore all over|knackered|wiped out)\b/i
+
+export type FatigueSignal = "low_rating" | "low_energy" | "fatigue_in_notes"
+
+export function fatigueSignals(input: { weekRating?: number | null; energyLevel?: string | null; notes?: string | null }): FatigueSignal[] {
+  const signals: FatigueSignal[] = []
+  const rating = Number(input.weekRating)
+  if (Number.isFinite(rating) && rating >= 1 && rating <= 2) signals.push("low_rating")
+  if (String(input.energyLevel ?? "").trim().toLowerCase() === "low") signals.push("low_energy")
+  // "not tired" / "no fatigue" are not complaints.
+  const notes = String(input.notes ?? "")
+  const match = notes.match(FATIGUE_WORDS)
+  if (match && !/\b(?:not|no|never|wasn'?t|didn'?t feel)\s+(?:\w+\s+)?$/i.test(notes.slice(0, match.index))) {
+    signals.push("fatigue_in_notes")
+  }
+  return signals
+}
+
+/** The final action after the fatigue rule, and whether the rule changed it. */
+export function applyFatigue(action: RLAction, signals: FatigueSignal[]): { action: RLAction; overridden: boolean } {
+  if (signals.length >= 2 && action !== "REDUCE") return { action: "REDUCE", overridden: true }
+  if (signals.length === 1 && action === "INCREASE") return { action: "MAINTAIN", overridden: true }
+  return { action, overridden: false }
+}

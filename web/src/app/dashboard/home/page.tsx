@@ -229,12 +229,12 @@ function getSmartInsight(
   dailyCalorieTarget: number,
   workoutSessions: number
 ): { message: string; icon: string; color: string } {
-  if (streak >= 7) return { message: `${streak}-day streak! You're building an unstoppable habit. Keep showing up.`, icon: "🔥", color: "from-orange-500 to-amber-500" }
-  if (streak >= 3) return { message: `${streak} days strong! Consistency is your superpower. Don't break the chain.`, icon: "⚡", color: "from-yellow-500 to-orange-400" }
-  if (workoutSessions === 0) return { message: "Ready to start your week? Even one session changes everything.", icon: "💪", color: "from-purple-600 to-cyan-500" }
-  if (weeklyBurn > 1500) return { message: `You've burned ${weeklyBurn} kcal this week — phenomenal effort!`, icon: "🏆", color: "from-emerald-500 to-teal-500" }
-  if (dailyCalorieTarget > 0 && weeklyConsumed / 7 < dailyCalorieTarget * 0.8) return { message: "You're under your calorie target this week. Make sure you're fueling properly.", icon: "🍎", color: "from-rose-500 to-pink-500" }
-  return { message: "Every workout, every meal — you're building the best version of yourself.", icon: "✨", color: "from-indigo-500 to-purple-600" }
+  if (streak >= 7) return { message: `${streak}-day streak! You're building an unstoppable habit. Keep showing up.`, icon: "", color: "from-orange-500 to-amber-500" }
+  if (streak >= 3) return { message: `${streak} days strong! Consistency is your superpower. Don't break the chain.`, icon: "", color: "from-yellow-500 to-orange-400" }
+  if (workoutSessions === 0) return { message: "Ready to start your week? Even one session changes everything.", icon: "", color: "from-purple-600 to-cyan-500" }
+  if (weeklyBurn > 1500) return { message: `You've burned ${weeklyBurn} kcal this week — phenomenal effort!`, icon: "", color: "from-emerald-500 to-teal-500" }
+  if (dailyCalorieTarget > 0 && weeklyConsumed / 7 < dailyCalorieTarget * 0.8) return { message: "You're under your calorie target this week. Make sure you're fueling properly.", icon: "", color: "from-rose-500 to-pink-500" }
+  return { message: "Every workout, every meal — you're building the best version of yourself.", icon: "", color: "from-indigo-500 to-purple-600" }
 }
 
 // ─── Page ──────────────────────────────────────────────────────────────────────
@@ -288,7 +288,7 @@ export default function HomeDashboard() {
           if (next <= now) next.setDate(next.getDate() + 1)
           const delay = next.getTime() - now.getTime()
           setTimeout(() => {
-            new Notification("FitFusion Workout Reminder 💪", {
+            new Notification("FitFusion Workout Reminder ", {
               body: "Time to crush your workout! Your plan is ready.",
               icon: "/logo.png",
             })
@@ -852,7 +852,7 @@ export default function HomeDashboard() {
 
               {waterMl >= waterGoalMl && (
                 <p className="mt-3 text-center text-xs font-medium text-cyan-600">
-                  🎉 Daily goal reached!
+                  Daily goal reached!
                 </p>
               )}
             </div>

@@ -817,7 +817,7 @@ export default function WorkoutTab() {
     const targetDate = selectedDayDate
     const exists = await checkWorkoutExistsForDate(userId, targetDate)
     if (exists) {
-      setStatusMessage(`${day.day}'s workout already completed ✅`)
+      setStatusMessage(`${day.day}'s workout already completed `)
       return
     }
 
@@ -904,10 +904,10 @@ export default function WorkoutTab() {
 
           <div className="text-right">
             <div className="text-sm text-slate-600 dark:text-slate-400">
-              🔥 {currentStreak} day streak
+              {currentStreak} day streak
             </div>
             <div className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              {todayCompleted ? "✅ Already completed today" : "⏳ Not completed today"}
+              {todayCompleted ? "Already completed today" : "Not completed today"}
             </div>
           </div>
 
@@ -1086,7 +1086,7 @@ export default function WorkoutTab() {
 
           {assignedDays.length === 0 ? (
             <div className="bg-white dark:bg-slate-800 p-5 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400">
-              Start logging workouts to track your progress 💪
+              Start logging workouts to track your progress 
             </div>
           ) : (
             <>
@@ -1181,7 +1181,7 @@ export default function WorkoutTab() {
         {loading ? (
           <div className="text-slate-500 dark:text-slate-400">Loading history...</div>
         ) : logs.length === 0 ? (
-          <div className="text-slate-500 dark:text-slate-400">Start logging workouts to track your progress 💪</div>
+          <div className="text-slate-500 dark:text-slate-400">Start logging workouts to track your progress </div>
         ) : (
           <div className="space-y-3">
             {logs.map((log) => {

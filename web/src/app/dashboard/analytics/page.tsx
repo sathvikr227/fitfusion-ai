@@ -949,12 +949,12 @@ export default function AnalyticsPage() {
         {/* Streak cards */}
         <div className="grid grid-cols-2 gap-4">
           <div className="rounded-3xl border border-orange-200 bg-orange-50 p-6 shadow-sm">
-            <p className="text-sm text-orange-600 font-medium">🔥 Current Streak</p>
+            <p className="text-sm text-orange-600 font-medium">Current Streak</p>
             <p className="mt-2 text-4xl font-bold text-orange-700">{plural(streak.current, "day")}</p>
             <p className="mt-1 text-xs text-orange-500">Keep going — don't break the chain!</p>
           </div>
           <div className="rounded-3xl border border-purple-200 bg-purple-50 p-6 shadow-sm">
-            <p className="text-sm text-purple-600 font-medium">🏆 Longest Streak</p>
+            <p className="text-sm text-purple-600 font-medium">Longest Streak</p>
             <p className="mt-2 text-4xl font-bold text-purple-700">{plural(streak.longest, "day")}</p>
             <p className="mt-1 text-xs text-purple-500">Your personal best</p>
           </div>
@@ -970,7 +970,6 @@ export default function AnalyticsPage() {
                 : "border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-900/20"
           }`}>
             <div className="flex items-start gap-3">
-              <span className="text-2xl">{injuryRisk.level === "high" ? "🚨" : injuryRisk.level === "moderate" ? "⚠️" : "✅"}</span>
               <div className="flex-1">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <p className={`font-semibold capitalize ${
@@ -1111,10 +1110,10 @@ export default function AnalyticsPage() {
               <div className="rounded-2xl border border-cyan-200 bg-cyan-50 px-4 py-2 text-sm">
                 <p className="text-cyan-600 font-medium">
                   {weightPrediction.direction === "losing"
-                    ? "📉 Losing"
+                    ? "Losing"
                     : weightPrediction.direction === "gaining"
-                      ? "📈 Gaining"
-                      : "⚖️ Maintaining"}
+                      ? "Gaining"
+                      : "Maintaining"}
                   {" "}~{Math.abs(weightPrediction.ratePerWeek)} kg/week
                 </p>
                 <p className="text-xs text-cyan-500 mt-0.5">

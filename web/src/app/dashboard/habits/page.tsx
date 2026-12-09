@@ -383,7 +383,7 @@ export default function HabitsPage() {
                     {/* Streak */}
                     {streak > 0 && (
                       <div className="flex items-center gap-1 rounded-xl bg-orange-50 dark:bg-orange-900/20 px-2.5 py-1">
-                        <span className="text-sm">🔥</span>
+                        
                         <span className="text-sm font-bold text-orange-600 dark:text-orange-400">{streak}</span>
                       </div>
                     )}

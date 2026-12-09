@@ -84,6 +84,8 @@ export type RecommendedRecipe = {
   cuisine?: string | null
   /** Weighted contribution of each hybrid signal (popularity, als, text). */
   score_breakdown?: Record<string, number>
+  /** Servings in the portion (kcal and macros already scaled); >1 only for Indian breakfasts. */
+  servings?: number
 }
 
 export type MealRecommendation = {

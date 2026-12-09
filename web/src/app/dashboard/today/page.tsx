@@ -517,7 +517,7 @@ export default function TodayPage() {
 
               {workoutPct === 100 && (
                 <div className="mt-3 rounded-2xl bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-700 px-4 py-3 text-center">
-                  <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">🎉 Workout complete! Amazing work.</p>
+                  <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-300">Workout complete! Amazing work.</p>
                 </div>
               )}
             </div>
@@ -629,7 +629,7 @@ export default function TodayPage() {
 
           {waterMl >= waterGoalMl && (
             <p className="mt-3 text-center text-xs font-medium text-blue-600 dark:text-blue-400">
-              🎉 Hydration goal reached!
+              Hydration goal reached!
             </p>
           )}
         </div>

@@ -6,9 +6,16 @@ import { buildWeeklyMenu, dishWords, pickVaried, recipeTitle } from "./weekly-me
 
 const opt = (food, calories, id) => ({ food, calories, recipe_id: id })
 
-test("recipe titles restore apostrophes and capitalise words", () => {
-  assert.equal(recipeTitle("gram edna s fluffy pancakes"), "Gram Edna's Fluffy Pancakes")
+test("recipe titles drop uploader names and filler, and capitalise words", () => {
+  // Food.com titles are user-submitted (2026-12-09 review: "Terry's Honey Curry Chicken").
+  assert.equal(recipeTitle("gram edna s fluffy pancakes"), "Fluffy Pancakes")
   assert.equal(recipeTitle("5 minute vegan pancakes"), "5 Minute Vegan Pancakes")
+  assert.equal(recipeTitle("terry s honey curry chicken"), "Honey Curry Chicken")
+  assert.equal(recipeTitle("charishma s very tasty bhindi masala"), "Bhindi Masala")
+  assert.equal(recipeTitle("spiced sour surprise onion n yogurt"), "Spiced Sour Onion and Yogurt")
+  assert.equal(recipeTitle("restaurant style tandoori chicken in the oven"), "Tandoori Chicken")
+  assert.equal(recipeTitle("the best biryani"), "Biryani")
+  assert.equal(recipeTitle("quick and easy"), "Quick and Easy") // nothing left: original kept
 })
 
 test("dish words drop generic words and plurals", () => {
@@ -66,4 +73,10 @@ test("one day never gets two meals sharing a dish word when avoidable", () => {
     const [a, b] = day.map((m) => m.items[0].food.split(" ")[0])
     assert.notEqual(a, b)
   }
+})
+
+test("spelling variants count as one dish (omelet / omelette)", () => {
+  assert.deepEqual(dishWords("Mushroom Omelette"), ["mushroom", "omelet"])
+  const picks = pickVaried(["Mushroom Omelette", "Indian Omelet", "Parsi Omelette", "Masala Omelet", "Tomato Poha", "Rava Dosa", "Aloo Paratha", "Upma", "Akuri"].map((food, i) => ({ food, calories: 600, recipe_id: i })))
+  assert.ok(picks.filter((p) => /omelet/i.test(p.food)).length <= 2)
 })

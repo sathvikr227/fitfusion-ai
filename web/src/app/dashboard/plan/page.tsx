@@ -712,7 +712,7 @@ export default function PlanPage() {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data?.error || "Failed to upgrade plan")
-      setStatus("🔥 Plan upgraded to higher difficulty!")
+      setStatus("Plan upgraded to higher difficulty!")
       setCompletionRate(0)
       await reloadPlans(user.id)
     } catch (err: any) {
@@ -756,7 +756,7 @@ export default function PlanPage() {
         throw new Error(data?.error || "Failed to regenerate plan")
       }
 
-      setStatus("✅ Plan regenerated successfully")
+      setStatus("Plan regenerated successfully")
       await reloadPlans(user.id)
     } catch (err: any) {
       setStatus(err.message || "Failed to regenerate plan")
@@ -949,7 +949,7 @@ export default function PlanPage() {
               <div className="rounded-3xl border border-emerald-200 dark:border-emerald-700 bg-gradient-to-r from-emerald-50 to-cyan-50 dark:from-emerald-900/20 dark:to-cyan-900/20 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center gap-4">
                 <div className="flex-1">
                   <p className="font-semibold text-emerald-800 dark:text-emerald-300 text-base">
-                    🔥 You&apos;re crushing it! Ready to level up?
+                    You&apos;re crushing it! Ready to level up?
                   </p>
                   <p className="text-sm text-emerald-700 dark:text-emerald-400 mt-0.5">
                     You completed {completionRate}% of your assigned workouts in the last 2 weeks. Your current plan may be too easy.
@@ -970,7 +970,7 @@ export default function PlanPage() {
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 className="text-xl font-semibold flex items-center gap-2">
-                    <span>⭐</span> Dream Body Goal
+                    Dream Body Goal
                   </h2>
                   <p className="text-sm text-slate-600 dark:text-slate-300 mt-0.5">
                     Upload an inspiration photo and let AI map a path from your current body to your goal.
@@ -998,7 +998,7 @@ export default function PlanPage() {
                     disabled={loadingGroceries || !plan}
                     className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-purple-600 to-cyan-500 px-5 py-2.5 text-sm font-medium text-white hover:opacity-90 disabled:opacity-60 disabled:cursor-not-allowed transition"
                   >
-                    {loadingGroceries ? "Generating..." : "🛒 Generate List"}
+                    {loadingGroceries ? "Generating..." : "Generate List"}
                   </button>
                   {groceries && groceries.length > 0 && (
                     <button

@@ -547,7 +547,12 @@ function normalizeWorkoutDay(day: any, index: number) {
 
   return {
     day: resolvedDay,
-    type: day?.type ? String(day.type) : null,
+    // "FULL_BODY" / "full_body" (the recommender's focus labels) -> "Full Body".
+    type: day?.type
+      ? /_/.test(String(day.type))
+        ? String(day.type).replace(/_/g, " ").toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase()).trim()
+        : String(day.type)
+      : null,
     exercises,
     estimated_calories_burned:
       numOrNull(day?.estimated_calories_burned) ??
@@ -754,7 +759,7 @@ function buildRecipeWeek(rec: RecommendResponse, targets: CalorieTargets) {
     role: t.role ?? "main",
     options: (rec.meals[i]?.recipes ?? []).map(
       (r): RecipeOption => ({
-        food: recipeTitle(r.name),
+        food: recipeTitle(r.name) + ((r.servings ?? 1) > 1 ? ` (${r.servings} servings)` : ""),
         calories: Math.round(r.kcal),
         protein: r.protein_g,
         carbs: r.carbs_g ?? null,
@@ -1081,6 +1086,7 @@ export async function POST(req: Request) {
 
     let recommendation: RecommendResponse | null = null
     let recommendationFromFallback = false
+    const likedIds = targets ? await likedRecipeIds(supabase, userId) : []
     if (targets) {
       const recResult = await recommend({
         user_id: userId,
@@ -1088,7 +1094,7 @@ export async function POST(req: Request) {
         cuisine,
         macro_balance: macroBalance,
         dietary_restrictions: dietaryRestrictionsFromProfile(profile),
-        liked_recipe_ids: await likedRecipeIds(supabase, userId),
+        liked_recipe_ids: likedIds,
         // One recipe per weekday plus a few spares to swap in.
         per_meal: 10,
       })

@@ -285,7 +285,7 @@ export default function SleepTab() {
               </LineChart>
             </ResponsiveContainer>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Dot color: 🔴 Poor  🟡 Fair  🟢 Good  🟣 Great</p>
+          <p className="mt-2 text-xs text-slate-400">Dot color: Poor  Fair  Good  Great</p>
         </div>
       )}
 

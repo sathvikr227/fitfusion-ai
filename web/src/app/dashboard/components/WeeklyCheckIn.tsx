@@ -10,6 +10,9 @@ type Props = {
 
 type ReplanDecision = {
   action: "REDUCE" | "MAINTAIN" | "INCREASE"
+  /** The agent's choice before the check-in rules (pain, fatigue). */
+  modelAction?: "REDUCE" | "MAINTAIN" | "INCREASE"
+  fatigue?: { signals: string[]; overridden: boolean }
   intensityDelta: number
   confidence: number
   trajectory: string | null
@@ -23,13 +26,31 @@ function DecisionPanel({ decision }: { decision: ReplanDecision }) {
   const fb = decision.usedFallback
   const mv = decision.modelVersions
   const delta = Math.round(decision.intensityDelta * 100)
-  const rows: Array<{ label: string; value: string; fallback: boolean | null | undefined; version?: string | null }> = [
+  const deltaText = delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta}% intensity)` : ""
+  const modelAction = decision.modelAction ?? decision.action
+  const signals = decision.fatigue?.signals ?? []
+  const signalText = signals
+    .map((s) => (s === "low_rating" ? "low week rating" : s === "low_energy" ? "low energy" : "fatigue in your notes"))
+    .join(", ")
+  const rows: Array<{ label: string; value: string; fallback: boolean | null | undefined; version?: string | null; tag?: string }> = [
     {
       label: "Model 5 · RL agent",
-      value: `${decision.action}${delta !== 0 ? ` (${delta > 0 ? "+" : ""}${delta}% intensity)` : ""} · confidence ${Math.round(decision.confidence * 100)}%`,
+      value: `${modelAction}${modelAction === decision.action ? deltaText : ""} · confidence ${Math.round(decision.confidence * 100)}%`,
       fallback: fb?.rl,
       version: mv?.rl,
     },
+    ...(signals.length > 0
+      ? [
+          {
+            label: "Your check-in · fatigue rule",
+            value: decision.fatigue?.overridden
+              ? `${signalText} → ${decision.action}${deltaText}`
+              : `${signalText} → ${decision.action} kept${signals.length === 1 ? " (one signal only blocks an increase)" : ""}`,
+            fallback: null,
+            tag: "rule",
+          },
+        ]
+      : []),
     {
       label: "Model 4 · Trajectory",
       value: decision.trajectory ?? "not enough runs",
@@ -58,12 +79,12 @@ function DecisionPanel({ decision }: { decision: ReplanDecision }) {
               <span className="font-medium text-slate-800 dark:text-slate-200">{r.label}</span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                  r.fallback
+                  r.fallback || r.tag
                     ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
                     : "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300"
                 }`}
               >
-                {r.fallback ? "rule fallback" : "trained model"}
+                {r.tag ?? (r.fallback ? "rule fallback" : "trained model")}
               </span>
             </div>
             <p className="text-slate-600 dark:text-slate-400">{r.value}</p>
@@ -223,9 +244,6 @@ export function WeeklyCheckIn({ userId }: Props) {
         onClick={() => setIsOpen(true)}
         className="group flex w-full items-center gap-4 rounded-3xl border border-purple-200 dark:border-purple-900 bg-gradient-to-r from-purple-50 to-cyan-50 dark:from-purple-900/20 dark:to-cyan-900/20 p-5 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
       >
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-purple-600 to-cyan-500 text-white text-lg">
-          📋
-        </div>
         <div className="flex-1">
           <div className="flex items-center gap-2">
             <p className="font-semibold text-slate-900 dark:text-white">Weekly Check-In</p>
@@ -270,7 +288,6 @@ export function WeeklyCheckIn({ userId }: Props) {
               /* Success state */
               <div className="space-y-5">
                 <div className="flex flex-col items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-700 dark:bg-emerald-900/20 p-6 text-center">
-                  <span className="text-4xl">🎉</span>
                   <p className="font-bold text-emerald-800 dark:text-emerald-300">Plan Updated!</p>
                   <p className="text-sm text-emerald-700 dark:text-emerald-400">
                     {successMessage}
@@ -369,9 +386,6 @@ export function WeeklyCheckIn({ userId }: Props) {
                             : "border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                         }`}
                       >
-                        {level === "Low" && "😴 "}
-                        {level === "Moderate" && "😊 "}
-                        {level === "High" && "⚡ "}
                         {level}
                       </button>
                     ))}

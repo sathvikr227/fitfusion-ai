@@ -179,7 +179,7 @@ export default function ProfilePage() {
             { onConflict: "user_id,date" }
           )
         }
-        setStatus("Profile updated successfully ✅")
+        setStatus("Profile updated successfully ")
         toast.success("Profile updated.")
       }
     } catch (err) {
@@ -534,7 +534,7 @@ export default function ProfilePage() {
                   </div>
                   {copied && (
                     <p className="text-xs text-emerald-600 dark:text-emerald-400">
-                      Link copied to clipboard ✅
+                      Link copied to clipboard 
                     </p>
                   )}
                 </div>
