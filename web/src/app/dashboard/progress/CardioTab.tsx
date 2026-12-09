@@ -514,7 +514,7 @@ export default function CardioTab() {
                   )}
                   {log.avg_heart_rate !== null && (
                     <span className="bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-300 px-3 py-1 rounded-full font-medium">
-                      ❤️ {log.avg_heart_rate} bpm
+                      {log.avg_heart_rate} bpm
                     </span>
                   )}
                 </div>

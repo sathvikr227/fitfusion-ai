@@ -69,3 +69,36 @@ test("region levels follow the PROTOCOL.md table", () => {
   // Only a recorded region under elevated load reaches the 0.7 flag.
   assert.deepEqual(Object.keys(high.risk).filter((r) => high.risk[r] >= 0.7), ["knee"])
 })
+
+import { applyIntensityDelta } from "./injury-rules.ts"
+
+const weekOf = (sets) => [
+  { day: "Monday", type: "Push", exercises: sets.map((s, i) => ({ name: `Ex ${i}`, sets: s, reps: 10 })), estimated_calories_burned: 400 },
+  { day: "Sunday", type: "Rest", exercises: [], estimated_calories_burned: 0 },
+]
+const totalSets = (plan) => plan.flatMap((d) => d.exercises ?? []).reduce((s, e) => s + Number(e.sets), 0)
+
+test("REDUCE cuts the week's sets by ~15% even when every exercise has 3 sets", () => {
+  // Per-exercise rounding left 3-set exercises at 3 (2026-12-09).
+  const before = weekOf([4, 4, 3, 3, 3, 3, 3, 3])
+  const after = applyIntensityDelta(before, -0.15)
+  assert.equal(totalSets(after), Math.round(26 * 0.85))
+  // Accessories (end of the day) lose sets first; main lifts keep theirs.
+  assert.equal(after[0].exercises[0].sets, 4)
+  assert.ok(after[0].exercises.every((e) => e.sets >= 2))
+  assert.equal(after[0].estimated_calories_burned, 340)
+  // A second REDUCE still changes the plan.
+  assert.ok(totalSets(applyIntensityDelta(after, -0.15)) < totalSets(after))
+})
+
+test("INCREASE adds ~15% to the main lifts first, capped at 6 sets", () => {
+  const after = applyIntensityDelta(weekOf([4, 4, 3, 3, 3, 3, 3, 3]), 0.15)
+  assert.equal(totalSets(after), Math.round(26 * 1.15))
+  assert.ok(after[0].exercises[0].sets > 4)
+  assert.ok(after[0].exercises.every((e) => e.sets <= 6))
+})
+
+test("MAINTAIN leaves the plan untouched", () => {
+  const before = weekOf([4, 3, 3])
+  assert.equal(applyIntensityDelta(before, 0), before)
+})

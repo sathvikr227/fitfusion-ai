@@ -93,6 +93,15 @@ export function isHighRisk(name: string) {
   return HIGH_RISK.test(name)
 }
 
+// Plyometric, balance and mobility drills: fine on a cardio or conditioning
+// day, but they made strength days read like a warm-up ("Box Jump, Balance
+// Board" on a Lower day) when the recommender's categories were unavailable.
+const DRILL = /box jump|balance board|bosu|jumping jacks?|skater|stretch|foam roll|mobility|yoga|plank jack/i
+
+export function isDrill(name: string) {
+  return DRILL.test(name)
+}
+
 /**
  * Brings a day to exactly `target` exercises: extra ones are dropped from the
  * end, missing ones are taken from `preferred` (the recommender's picks for
@@ -122,9 +131,17 @@ export function fitExerciseCount(
   // once the day already has its main lifts.
   const shift = base.length > 0 ? ((opts.rotate ?? 0) * 4) % base.length : 0
   const library = [...base.slice(shift), ...base.slice(0, shift)]
+  // When injury filters exhaust the family (a knee-safe Legs day), related
+  // families come next, then core work, so the day still reaches its count.
+  const lib = opts.bodyweight ? BODYWEIGHT : GYM
+  const related: Record<Focus, Focus[]> = {
+    push: ["upper", "core"], pull: ["upper", "core"], upper: ["push", "pull", "core"], legs: ["lower", "core"],
+    lower: ["legs", "core"], core: ["full"], cardio: ["full", "core"], full: ["core"],
+  }
   const candidates: Array<[string, number, number]> = [
     ...(opts.preferred ?? []).map((n): [string, number, number] => [n, 3, 10]),
     ...library,
+    ...related[focusOfDayType(opts.dayType)].flatMap((f) => lib[f]),
   ]
   for (const [name, sets, reps] of candidates) {
     if (out.length >= target) break
@@ -166,7 +183,7 @@ export function enforceStrengthDay(
   const focus = focusOfDayType(opts.dayType)
   if (focus === "cardio" || focus === "core") return exercises
   const strengthOnly = exercises.filter((e) => {
-    if (isHighRisk(String(e.name))) return false
+    if (isHighRisk(String(e.name)) || isDrill(String(e.name))) return false
     const cat = opts.categoryOf?.(String(e.name)) ?? null
     return cat === null || cat === "strength" || cat === "powerlifting"
   })
@@ -184,4 +201,86 @@ export function enforceStrengthDay(
   }
   // Staples first (compound lifts lead a session), then the rest.
   return [...added, ...strengthOnly]
+}
+
+type ReplanDay = {
+  day?: string
+  type?: string | null
+  exercises?: Array<{ name?: unknown; sets?: unknown; reps?: unknown; [key: string]: unknown }>
+  [key: string]: unknown
+}
+
+function isRestPlanDay(day: ReplanDay | null | undefined) {
+  return !day || /\brest\b/i.test(String(day.type ?? "")) || !Array.isArray(day.exercises) || day.exercises.length === 0
+}
+
+/**
+ * Merges the LLM's rewrite of a week into the previous week, exercise slot by
+ * exercise slot. The LLM may only swap a movement: day names, day types, the
+ * number of exercises and their sets/reps come from the previous week, a swap
+ * that repeats a movement already on the day is rejected, and any gap is
+ * filled from the library for that day's focus.
+ *
+ * Before 2026-12-09 the LLM's days were saved as returned, and Weekly Check-In
+ * wrote "Leg Extension" five times into one Legs day.
+ */
+export function mergeReplanWeek<T extends ReplanDay>(
+  previous: T[],
+  rewritten: ReplanDay[] | null,
+  opts: { bodyweight?: boolean } = {}
+): { plan: T[]; swaps: number; rejected: number } {
+  let swaps = 0
+  let rejected = 0
+  const plan = previous.map((prev, i) => {
+    if (isRestPlanDay(prev)) return { ...prev }
+    const base = (prev.exercises ?? []) as PlanExercise[]
+    const proposed = Array.isArray(rewritten?.[i]?.exercises) ? rewritten![i].exercises! : []
+    const out: PlanExercise[] = []
+    const seen = new Set<string>()
+    const take = (e: PlanExercise) => {
+      const key = clean(e.name)
+      if (!key || seen.has(key) || isHighRisk(String(e.name))) return false
+      seen.add(key)
+      out.push(e)
+      return true
+    }
+    base.forEach((current, j) => {
+      const candidate = typeof proposed[j]?.name === "string" ? String(proposed[j].name).trim() : ""
+      if (candidate && clean(candidate) !== clean(current.name)) {
+        if (take({ ...current, name: candidate })) {
+          swaps++
+          return
+        }
+        rejected++
+      }
+      take(current)
+    })
+    const target = Math.min(MAX_EXERCISES, Math.max(MIN_EXERCISES, base.length))
+    const exercises = fitExerciseCount(out, target, { dayType: prev.type, bodyweight: opts.bodyweight, rotate: i })
+    return { ...prev, exercises }
+  })
+  return { plan, swaps, rejected }
+}
+
+/**
+ * Tops every workout day back up to its count after exercises were removed
+ * (injury filters), never with a blocked or duplicate movement.
+ */
+export function topUpWeek<T extends ReplanDay>(
+  plan: T[],
+  counts: number[],
+  opts: { bodyweight?: boolean; isBlocked?: (name: string) => boolean } = {}
+): T[] {
+  return plan.map((day, i) => {
+    // A day the injury filter emptied is still a training day (by its type).
+    if (/\brest\b/i.test(String(day.type ?? "")) || !Array.isArray(day.exercises)) return day
+    const target = Math.min(MAX_EXERCISES, Math.max(MIN_EXERCISES, counts[i] ?? (day.exercises ?? []).length))
+    const exercises = fitExerciseCount((day.exercises ?? []) as PlanExercise[], target, {
+      dayType: day.type,
+      bodyweight: opts.bodyweight,
+      isBlocked: opts.isBlocked,
+      rotate: i,
+    })
+    return { ...day, exercises }
+  })
 }

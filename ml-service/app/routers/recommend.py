@@ -65,6 +65,82 @@ SLOTS_EXCLUDING_DESSERTS = {"lunch", "dinner", "side"}
 # Breads (pizza dough, focaccia) are fine for breakfast or a snack, not as lunch or dinner.
 SLOTS_EXCLUDING_BREADS = {"lunch", "dinner"}
 
+# Ingredients that are hard to find or rarely eaten in an Indian home kitchen
+# (beef, pork, alcohol, US convenience foods, imported cheeses and produce).
+# With the Indian preference, recipes needing any of these rank last, so the
+# week is Indian dishes first, then everyday food that is easy to cook in
+# India (a chicken salad, an omelette, oats), never "Curry Chicken With
+# Applesauce" or bacon breakfasts. Added 2026-12-09 after user review.
+# Never served with the Indian preference: beef and pork are not Indian staples.
+INDIA_EXCLUDED = re.compile(
+    r"\b(?:beef|steak|veal|brisket|hamburger|corned beef|pork|bacon|ham|prosciutto|pancetta|pepperoni|salami|"
+    r"sausages?|chorizo|kielbasa|hot dogs?|lard)\b",
+    re.IGNORECASE,
+)
+INDIA_UNAVAILABLE = re.compile(
+    r"\b(?:turkey|venison|bison|duck|goose|rabbit|lobster|crawfish|clams?|"
+    r"wine|sherry|beer|bourbon|rum|brandy|vodka|whiskey|liqueur|sake|mirin|"
+    r"velveeta|american cheese|monterey jack|swiss cheese|provolone|gruyere|brie|goat cheese|blue cheese|"
+    r"romano|fontina|gorgonzola|havarti|colby|jarlsberg|"
+    r"cream of (?:mushroom|chicken|celery) soup|soup mix|taco seasoning|cajun seasoning|poultry seasoning|"
+    r"bisquick|cool whip|marshmallows?|half-and-half|shortening|grits|"
+    r"maple syrup|molasses|pecans?|cranberr(?:y|ies)|applesauce|sauerkraut|kalamata|"
+    r"butternut squash|yellow squash|asparagus|leeks?|rhubarb|artichokes?|collard|kale|brussels sprouts|"
+    r"salmon|halibut|cod fillets?|tilapia|anchov(?:y|ies))\b",
+    re.IGNORECASE,
+)
+INDIAN_CUISINES = {"indian", "south_asian"}
+# Dish names an Indian user recognises. With the Indian preference these rank
+# first among Indian recipes; Food.com titles like "Terry's Honey Curry
+# Chicken" or "Spiced Sour Surprise Onion N Yogurt" come after them.
+INDIAN_DISH_NAMES = re.compile(
+    r"\b(?:dal|dhal|daal|dahl|sambar|sambhar|rasam|biryani|biriyani|pulao|pilau|khichdi|khichri|chole|chana|channa|"
+    r"rajma|aloo|gobi|bhindi|baingan|bharta|palak|saag|matar|mutter|paneer|korma|kurma|tikka|tandoori|vindaloo|"
+    r"rogan josh|keema|kheema|kadhi|karahi|kadai|jeera|raita|kachumber|kachoomber|koshimbir|poriyal|thoran|"
+    r"sabzi|subzi|bhaji|upma|poha|dosa|idli|uttapam|paratha|roti|chapati|naan|puri|thepla|dhokla|pongal|"
+    r"akuri|bhurji|masala|makhani|butter chicken|lemon rice|curd rice|tamarind rice|bisi bele|avial|kootu|"
+    r"moong|masoor|toor|urad)\b",
+    re.IGNORECASE,
+)
+# Indian breakfast dishes Food.com files under other courses (main dish,
+# breads, snacks): with the Indian preference they join the breakfast pool.
+INDIAN_BREAKFAST = re.compile(
+    r"\b(?:dosas?|dosai|idlis?|idly|upma|uppuma|upittu|poha|parathas?|paranthas?|uttapams?|uthappams?|chillas?|"
+    r"cheelas?|pongal|theplas?|appams?|pesarattu|dhokla|vadas?|bhurji|sabudana|dalia|puris?|pooris?|akuri|"
+    r"omelets?|omelettes?)\b",
+    re.IGNORECASE,
+)
+
+
+_INDIA_FLAGS: dict[int, tuple[pd.DataFrame, pd.DataFrame]] = {}
+
+
+def india_flags(catalog: pd.DataFrame) -> pd.DataFrame:
+    """Per recipe_id: `excluded` (beef or pork in the name or ingredients) and
+    `accessible` (no hard-to-find ingredient). Computed once per catalog and
+    cached; the registry warms it at startup so requests stay fast."""
+    cached = _INDIA_FLAGS.get(id(catalog))
+    if cached is not None and cached[0] is catalog:
+        return cached[1]
+    joined = catalog["ingredients"].map(lambda items: " | ".join(str(i) for i in (items or [])))
+    names = catalog["name"].astype(str)
+    flags = pd.DataFrame(
+        {
+            "excluded": (joined.str.contains(INDIA_EXCLUDED) | names.str.contains(INDIA_EXCLUDED)).to_numpy(),
+            "accessible": (~joined.str.contains(INDIA_UNAVAILABLE)).to_numpy(),
+            "known": names.str.contains(INDIAN_DISH_NAMES).to_numpy(),
+        },
+        index=catalog["recipe_id"].to_numpy(),
+    )
+    _INDIA_FLAGS[id(catalog)] = (catalog, flags)
+    return flags
+
+
+def india_excluded(frame: pd.DataFrame, flags: pd.DataFrame) -> np.ndarray:
+    """True for recipes with beef or pork in their ingredients or name."""
+    return flags["excluded"].reindex(frame["recipe_id"].to_numpy(), fill_value=True).to_numpy(dtype=bool)
+
+
 FAT_SHARE_MAX = 0.35      # upper end of the adult fat range (20-35% of energy)
 KCAL_BAND = 0.25          # ±25% around the slot target
 KCAL_BAND_WIDENED = 0.50  # used when the tight band has too few recipes
@@ -102,6 +178,42 @@ def candidates_for(catalog: pd.DataFrame, slot: str, restrictions: list[str], mi
     return catalog[mask]
 
 
+def candidates_for_any_course(catalog: pd.DataFrame, restrictions: list[str], min_protein: float,
+                              excluded: set[int]) -> pd.DataFrame:
+    """Recipes from any course except desserts and drinks, with the same hard filters."""
+    mask = ~catalog["course_desserts"]
+    if "course_beverages" in catalog:
+        mask &= ~catalog["course_beverages"]
+    for key in restrictions:
+        mask &= catalog[RESTRICTION_FLAGS[key]]
+    if min_protein > 0:
+        mask &= catalog["protein_g"] >= min_protein
+    if excluded:
+        mask &= ~catalog["recipe_id"].isin(excluded)
+    return catalog[mask]
+
+
+SCALED_COLUMNS = ["kcal", "protein_g", "carbs_g", "fat_g", "sugar_g", "satfat_g", "sodium_mg"]
+
+
+def with_servings(frame: pd.DataFrame, kcal_target: float, most: int = 3) -> pd.DataFrame:
+    """Portions of 1-`most` servings, whichever lands closest to the target;
+    calories and macros scale with the servings. Three servings only for light
+    dishes (< 250 kcal and <= 45% of energy from fat, e.g. poha, upma); heavier
+    ones stop at two (three mushroom omelettes were 767 kcal and 59 g fat)."""
+    if frame.empty:
+        return frame.assign(servings=np.ones(0, dtype=int))
+    light = (frame["kcal"].to_numpy(dtype=float) < 250) & (np.nan_to_num(fat_share(frame), nan=1.0) <= 0.45)
+    cap = np.where(light, most, min(most, 2))
+    n = np.clip(np.rint(kcal_target / frame["kcal"].clip(lower=1).to_numpy()), 1, cap).astype(int)
+    out = frame.copy()
+    for col in SCALED_COLUMNS:
+        if col in out:
+            out[col] = out[col].to_numpy(dtype=float) * n
+    out["servings"] = n
+    return out
+
+
 def fat_share(frame: pd.DataFrame) -> np.ndarray:
     """Share of energy from fat (9 kcal/g) over protein + carbs + fat; NaN if unknown."""
     if "fat_g" not in frame or "carbs_g" not in frame:
@@ -114,6 +226,11 @@ def fat_share(frame: pd.DataFrame) -> np.ndarray:
 
 def balanced(frame: pd.DataFrame) -> np.ndarray:
     return np.nan_to_num(fat_share(frame), nan=1.0) <= FAT_SHARE_MAX
+
+
+def india_accessible(frame: pd.DataFrame, flags: pd.DataFrame) -> np.ndarray:
+    """True for recipes whose ingredients are all easy to buy in India."""
+    return flags["accessible"].reindex(frame["recipe_id"].to_numpy(), fill_value=False).to_numpy(dtype=bool)
 
 
 def _num(value) -> float | None:
@@ -181,7 +298,17 @@ def recommend(
         if ordered.empty:
             return ordered
         tier = np.zeros(len(ordered), dtype=int)
-        if cuisine is not None and "cuisine" in ordered:
+        if cuisine in INDIAN_CUISINES and "cuisine" in ordered:
+            # Indian dishes from accessible ingredients, then any accessible
+            # recipe, then Indian dishes that need one hard-to-find item, then
+            # everything else (only reached when the band is nearly empty).
+            indian = ordered["cuisine"].to_numpy() == "indian"
+            accessible = india_accessible(ordered, flags)
+            # Within Indian dishes, ones named after a dish people know (dal,
+            # chole, biryani, bhindi masala) before "Honey Curried Chicken".
+            known = flags["known"].reindex(ordered["recipe_id"].to_numpy(), fill_value=False).to_numpy(dtype=bool)
+            tier += np.select([indian & accessible & known, indian & accessible, accessible, indian], [0, 2, 4, 6], default=8)
+        elif cuisine is not None and "cuisine" in ordered:
             tier += np.where(ordered["cuisine"].to_numpy() == cuisine, 0, 2)
         if req.macro_balance:
             tier += np.where(balanced(ordered), 0, 1)
@@ -189,8 +316,25 @@ def recommend(
             return ordered
         return ordered.iloc[np.argsort(tier, kind="stable")]
 
+    indian_pref = cuisine in INDIAN_CUISINES
+    flags = india_flags(catalog) if indian_pref else None
     for meal in req.meals:
         pool = candidates_for(catalog, meal.slot, restrictions, meal.min_protein_g, used)
+        if indian_pref and meal.slot == "breakfast" and "cuisine" in catalog:
+            extra = candidates_for_any_course(catalog, restrictions, meal.min_protein_g, used)
+            names = extra["name"].astype(str)
+            # "filling for dosa pancake" is a component, not a breakfast.
+            extra = extra[(extra["cuisine"] == "indian") & names.str.contains(INDIAN_BREAKFAST)
+                          & ~names.str.contains(r"\b(?:filling|stuffing|batter|dough|chutney|sauce)\b", regex=True)]
+            # An Indian breakfast is ~250-350 kcal a serving: two or three
+            # servings (two dosas, a large plate of poha) meet the band.
+            extra = with_servings(extra, meal.kcal_target)
+            pool = pd.concat([pool[~pool["recipe_id"].isin(extra["recipe_id"])], extra])
+            pool["servings"] = pool["servings"].fillna(1).astype(int)
+            rank = pd.Series(np.arange(len(catalog)), index=catalog["recipe_id"].to_numpy())
+            pool = pool.iloc[np.argsort(rank.reindex(pool["recipe_id"].to_numpy()).to_numpy(), kind="stable")]
+        if indian_pref:
+            pool = pool[~india_excluded(pool, flags)]
         widened = False
         low, high = meal.kcal_target * (1 - KCAL_BAND), meal.kcal_target * (1 + KCAL_BAND)
         picks = preferred(pool[pool["kcal"].between(low, high)]).head(req.per_meal)
@@ -223,6 +367,7 @@ def recommend(
                         ingredients=list(getattr(r, "ingredients", None) or []),
                         cuisine=getattr(r, "cuisine", None) if isinstance(getattr(r, "cuisine", None), str) else None,
                         score_breakdown=explain(hybrid, scores, int(r.recipe_id)) if scores else {},
+                        servings=int(getattr(r, "servings", 1)),
                     )
                     for r in picks.itertuples()
                 ],

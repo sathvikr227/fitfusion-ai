@@ -1,28 +1,9 @@
 import { NextResponse } from "next/server"
+import { FatSecretError, fatsecretGet } from "../../../lib/fatsecret"
 
 export const runtime = "nodejs"
 
-// Always fetch a fresh token per invocation — module-level cache is unreliable
-// on Vercel serverless because cold starts don't share memory between invocations.
-async function getAccessToken() {
-  const res = await fetch("https://oauth.fatsecret.com/connect/token", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Authorization:
-        "Basic " +
-        Buffer.from(
-          `${process.env.FATSECRET_CLIENT_ID}:${process.env.FATSECRET_CLIENT_SECRET}`
-        ).toString("base64"),
-    },
-    body: "grant_type=client_credentials",
-  })
-
-  const data = await res.json()
-  return data.access_token as string
-}
-
-// ✅ NORMALIZE INDIAN FOOD SEARCH
+// NORMALIZE INDIAN FOOD SEARCH
 function normalizeQuery(food: string) {
   const map: Record<string, string> = {
     dosa: "masala dosa",
@@ -46,7 +27,7 @@ function normalizeQuery(food: string) {
   return food
 }
 
-// ✅ SMART MATCHING
+// SMART MATCHING
 function scoreFoodMatch(name: string, query: string) {
   const n = name.toLowerCase()
   const q = query.toLowerCase()
@@ -65,48 +46,27 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Food required" }, { status: 400 })
     }
 
-    const token = await getAccessToken()
-
-    // ✅ USE NORMALIZED QUERY
+    // USE NORMALIZED QUERY
     const query = normalizeQuery(food)
 
-    // 🔍 SEARCH TOP RESULTS
-    const searchRes = await fetch(
-      `https://platform.fatsecret.com/rest/foods/search/v1?search_expression=${encodeURIComponent(
-        query
-      )}&max_results=10&format=json`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
-
-    const searchData = await searchRes.json()
-    const foods = searchData.foods?.food || []
+    // SEARCH TOP RESULTS
+    const searchData = await fatsecretGet("foods/search/v1", { search_expression: query, max_results: "10" })
+    const rawFoods = searchData.foods?.food
+    const foods = Array.isArray(rawFoods) ? rawFoods : rawFoods ? [rawFoods] : []
 
     if (!foods.length) {
       return NextResponse.json({ error: "Food not found" }, { status: 404 })
     }
 
-    // ✅ PICK BEST MATCH (NOT RANDOM)
+    // PICK BEST MATCH (NOT RANDOM)
     const bestFood = foods.sort(
       (a: any, b: any) =>
         scoreFoodMatch(b.food_name, query) -
         scoreFoodMatch(a.food_name, query)
     )[0]
 
-    // 📊 GET DETAILS
-    const detailsRes = await fetch(
-      `https://platform.fatsecret.com/rest/food/v5?food_id=${bestFood.food_id}&format=json`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      }
-    )
-
-    const detailsData = await detailsRes.json()
+    // GET DETAILS
+    const detailsData = await fatsecretGet("food/v5", { food_id: String(bestFood.food_id) })
     // FatSecret returns serving as array when multiple exist, or plain object when only one
     const rawServing = detailsData.food?.servings?.serving
     const serving = Array.isArray(rawServing) ? rawServing[0] : rawServing
@@ -121,6 +81,9 @@ export async function POST(req: Request) {
       source: "database",
     })
   } catch (e: any) {
-    return NextResponse.json({ error: e.message }, { status: 500 })
+    // Logged loudly: code 21 means this server's IP is not whitelisted.
+    console.error(`[food-db] ${e?.message ?? e}`)
+    const status = e instanceof FatSecretError ? 502 : 500
+    return NextResponse.json({ error: e?.message ?? "Lookup failed" }, { status })
   }
 }

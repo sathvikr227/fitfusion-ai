@@ -57,20 +57,26 @@ export function injuryListFromProfile(
   return Array.from(new Set(entries.filter(Boolean)))
 }
 
-/** Dietary restrictions, tolerating both the jsonb array and a legacy string. */
+/**
+ * Dietary restrictions, tolerating both the jsonb array and a legacy string,
+ * plus a vegetarian/vegan/eggetarian/pescatarian diet preference.
+ *
+ * Until 2026-12-09 an empty `dietary_restrictions` array ([] is the column's
+ * usual value) returned early, so a "Vegetarian" diet preference was ignored
+ * and meat recipes could be served.
+ */
 export function dietaryRestrictionsFromProfile(profile: ProfileRow): string[] {
   const raw = profile?.dietary_restrictions
+  let listed: string[] = []
 
   if (Array.isArray(raw)) {
-    return raw.map((r) => String(r)).filter(Boolean)
-  }
-
-  if (typeof raw === "string" && raw.trim()) {
+    listed = raw.map((r) => String(r)).filter(Boolean)
+  } else if (typeof raw === "string" && raw.trim()) {
     try {
       const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed)) return parsed.map((r) => String(r)).filter(Boolean)
+      listed = Array.isArray(parsed) ? parsed.map((r) => String(r)).filter(Boolean) : []
     } catch {
-      return raw
+      listed = raw
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean)
@@ -79,9 +85,10 @@ export function dietaryRestrictionsFromProfile(profile: ProfileRow): string[] {
 
   // A vegetarian/vegan diet preference is a hard constraint too.
   const preference = String(profile?.diet_preference ?? "").trim().toLowerCase()
-  if (["vegetarian", "vegan", "eggetarian", "pescatarian"].includes(preference)) {
-    return [preference]
+  const key = (v: string) => v.toLowerCase().replace(/[^a-z]+/g, "")
+  if (["vegetarian", "vegan", "eggetarian", "pescatarian"].includes(preference) && !listed.some((r) => key(r) === preference)) {
+    listed.push(preference)
   }
 
-  return []
+  return listed
 }

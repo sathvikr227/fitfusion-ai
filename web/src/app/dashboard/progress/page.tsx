@@ -48,7 +48,7 @@ export default function ProgressPage() {
       {/* MAIN CONTAINER */}
       <div className="max-w-7xl mx-auto space-y-8">
 
-        {/* 🔥 HEADER */}
+        {/* HEADER */}
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
           <div>
             <p className="text-sm uppercase tracking-[0.2em] text-purple-600 font-medium">
@@ -76,20 +76,20 @@ export default function ProgressPage() {
                 <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-5 py-3 shadow-sm">
                   <p className="text-xs text-slate-400 uppercase">Streak</p>
                   <p className="text-lg font-semibold">
-                    {streak !== null && streak > 0 ? `🔥 ${streak} day${streak !== 1 ? "s" : ""}` : "0 days"}
+                    {streak !== null && streak > 0 ? `${streak} day${streak !== 1 ? "s" : ""}` : "0 days"}
                   </p>
                 </div>
 
                 <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-5 py-3 shadow-sm">
                   <p className="text-xs text-slate-400 uppercase">Today</p>
-                  <p className="text-lg font-semibold">{todayActive ? "Logged ✅" : "Not logged"}</p>
+                  <p className="text-lg font-semibold">{todayActive ? "Logged " : "Not logged"}</p>
                 </div>
               </>
             )}
           </div>
         </div>
 
-        {/* 🔥 TAB SWITCHER (PRO UI) */}
+        {/* TAB SWITCHER (PRO UI) */}
         {loading ? (
           <div className="flex justify-center">
             <div className="animate-pulse bg-slate-200 dark:bg-slate-700 rounded-2xl h-12 w-full max-w-3xl" />
@@ -111,7 +111,7 @@ export default function ProgressPage() {
           </div>
         )}
 
-        {/* 🔥 CONTENT CARD WRAPPER */}
+        {/* CONTENT CARD WRAPPER */}
         {loading ? (
           <div className="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-3xl shadow-sm p-4 md:p-6 space-y-4 animate-pulse">
             {/* Chart skeleton */}
@@ -155,7 +155,7 @@ export default function ProgressPage() {
   )
 }
 
-/* 🔥 REUSABLE TAB BUTTON (PRO LEVEL) */
+/* REUSABLE TAB BUTTON (PRO LEVEL) */
 function TabButton({
   label,
   active,

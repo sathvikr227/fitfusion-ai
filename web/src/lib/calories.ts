@@ -1,5 +1,5 @@
 //////////////////////////////////////////////
-// 🔥 MET VALUES (extend this over time)
+// MET VALUES (extend this over time)
 //////////////////////////////////////////////
 
 export const MET_VALUES: Record<string, number> = {
@@ -57,7 +57,7 @@ export const MET_VALUES: Record<string, number> = {
 };
 
 //////////////////////////////////////////////
-// 🧠 HELPER: Normalize Exercise Name
+// HELPER: Normalize Exercise Name
 //////////////////////////////////////////////
 
 function normalizeExerciseName(name: string) {
@@ -76,7 +76,7 @@ function findMET(exerciseName: string): number {
 }
 
 //////////////////////////////////////////////
-// ⏱️ SESSION DURATION ESTIMATION
+// SESSION DURATION ESTIMATION
 //////////////////////////////////////////////
 
 export type LoggedExercise = {
@@ -122,7 +122,7 @@ export function estimateSessionDurationMinutes(exercises: LoggedExercise[]) {
 }
 
 //////////////////////////////////////////////
-// 🔥 WORKOUT CALORIE CALCULATION
+// WORKOUT CALORIE CALCULATION
 //////////////////////////////////////////////
 
 /**
@@ -144,7 +144,7 @@ export function calculateWorkoutCalories(
 }
 
 //////////////////////////////////////////////
-// 🔥 TOTAL WORKOUT CALORIES (MULTIPLE EXERCISES)
+// TOTAL WORKOUT CALORIES (MULTIPLE EXERCISES)
 //////////////////////////////////////////////
 
 export function calculateTotalWorkoutCalories(
@@ -168,7 +168,7 @@ export function calculateTotalWorkoutCalories(
 }
 
 //////////////////////////////////////////////
-// 🍛 FOOD CALORIE CALCULATION
+// FOOD CALORIE CALCULATION
 //////////////////////////////////////////////
 
 /**
@@ -182,7 +182,7 @@ export function calculateFoodCalories(
 }
 
 //////////////////////////////////////////////
-// 🍱 TOTAL DAILY CALORIES
+// TOTAL DAILY CALORIES
 //////////////////////////////////////////////
 
 export function calculateDailyCalories(
@@ -204,7 +204,7 @@ export function calculateDailyCalories(
 }
 
 //////////////////////////////////////////////
-// ⚡ QUICK ESTIMATION (FOR SETS-BASED WORKOUTS)
+// QUICK ESTIMATION (FOR SETS-BASED WORKOUTS)
 //////////////////////////////////////////////
 
 /**
@@ -227,7 +227,7 @@ export function estimateCaloriesFromSets(
 }
 
 //////////////////////////////////////////////
-// 🧠 BONUS: DIET VS WORKOUT BALANCE
+// BONUS: DIET VS WORKOUT BALANCE
 //////////////////////////////////////////////
 
 export function calculateCalorieBalance(

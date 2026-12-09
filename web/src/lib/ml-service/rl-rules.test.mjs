@@ -44,3 +44,23 @@ test("the mask only ever changes INCREASE", () => {
 test("intensity deltas are the service's ±15% steps", () => {
   assert.deepEqual(INTENSITY_DELTA, { REDUCE: -0.15, MAINTAIN: 0, INCREASE: 0.15 })
 })
+
+import { applyFatigue, fatigueSignals } from "./rl-rules.ts"
+
+test("fatigue signals come from rating, energy and notes", () => {
+  // The user's 2026-12-09 check-in: 95% done, 2 stars, Moderate, "still felt fatigued".
+  const mine = fatigueSignals({ weekRating: 2, energyLevel: "Moderate", notes: "although I've completed all my workouts this week, I still felt fatigued" })
+  assert.deepEqual(mine, ["low_rating", "fatigue_in_notes"])
+  assert.deepEqual(fatigueSignals({ weekRating: 4, energyLevel: "Low", notes: "" }), ["low_energy"])
+  assert.deepEqual(fatigueSignals({ weekRating: 5, energyLevel: "High", notes: "great week, not tired at all" }), [])
+  assert.deepEqual(fatigueSignals({ weekRating: 3, energyLevel: "Moderate", notes: "felt exhausted by Friday" }), ["fatigue_in_notes"])
+})
+
+test("two fatigue signals reduce; one only blocks an increase", () => {
+  assert.deepEqual(applyFatigue("MAINTAIN", ["low_rating", "fatigue_in_notes"]), { action: "REDUCE", overridden: true })
+  assert.deepEqual(applyFatigue("INCREASE", ["low_rating", "low_energy"]), { action: "REDUCE", overridden: true })
+  assert.deepEqual(applyFatigue("INCREASE", ["low_energy"]), { action: "MAINTAIN", overridden: true })
+  assert.deepEqual(applyFatigue("MAINTAIN", ["low_energy"]), { action: "MAINTAIN", overridden: false })
+  assert.deepEqual(applyFatigue("REDUCE", ["low_rating", "low_energy", "fatigue_in_notes"]), { action: "REDUCE", overridden: false })
+  assert.deepEqual(applyFatigue("INCREASE", []), { action: "INCREASE", overridden: false })
+})

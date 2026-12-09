@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import Groq from "groq-sdk"
 import { createClient } from "@supabase/supabase-js"
 import { GROQ_MODEL } from "../../../lib/groq-model"
+import { groqJson, reasoningOptions } from "../../../lib/groq-json"
 import { calculateWorkoutCalories, estimateExerciseDurationMinutes, type LoggedExercise } from "../../../lib/calories"
 import { applyInjuryAdjustments, painGroupsFromText, type PlanDay } from "../../../lib/ml-service/injury-rules"
 import { injuryListFromProfile } from "../../../lib/ml-service/profile"
@@ -69,14 +70,57 @@ function recomputeDiet(diet: ChatPlan["diet_plan"]) {
   return meals ? { ...diet, meals, daily_total_calories: meals.reduce((s, m) => s + m.total_calories, 0) } : diet
 }
 
-/** What the LLM needs to edit: meals and workouts, without swap options or ML metadata. */
+/**
+ * What the LLM needs to edit, and nothing more: dish names with calories and
+ * macros, and exercises with sets and reps. Ingredients, sugar, sodium, recipe
+ * ids, swap options and ML metadata stay on the server and are restored by
+ * mergeEdit.
+ *
+ * Until 2026-12-09 the whole weekly menu went to Groq with every ingredient
+ * list (~14k characters for the menu alone), and "Modify with AI" failed with
+ * 413 "Request too large ... Limit 8000, Requested 9368" on the free tier.
+ */
 function editablePlan(plan: any) {
   const diet = plan?.diet_plan ?? {}
   const days = Array.isArray(diet.days) && diet.days.length > 0 ? diet.days : null
+  const compactMeals = (meals: any[]) =>
+    (meals ?? []).map((m: any) => ({
+      name: m?.name,
+      items: (m?.items ?? []).map((i: any) => ({
+        food: i?.food,
+        calories: i?.calories,
+        protein: i?.protein,
+        ...(i?.carbs != null ? { carbs: i.carbs } : {}),
+        ...(i?.fat != null ? { fat: i.fat } : {}),
+      })),
+    }))
   return {
-    diet_plan: days ? { days } : { meals: diet.meals ?? [] },
-    workout_plan: plan?.workout_plan ?? [],
+    diet_plan: days
+      ? { days: days.map((d: any) => ({ day: d?.day, meals: compactMeals(d?.meals) })) }
+      : { meals: compactMeals(diet.meals ?? []) },
+    workout_plan: (plan?.workout_plan ?? []).map((d: any) => ({
+      day: d?.day,
+      type: d?.type,
+      exercises: (d?.exercises ?? []).map((e: any) => ({ name: e?.name, sets: e?.sets, reps: e?.reps })),
+    })),
   }
+}
+
+const foodKey = (value: unknown) => String(value ?? "").trim().toLowerCase()
+
+/** An edited item keeps the original dish's details (ingredients, recipe id, ...) when it is still that dish. */
+function restoreItemDetails(base: any, meals: any[]) {
+  const originals = new Map<string, any>()
+  for (const d of base?.diet_plan?.days ?? [{ meals: base?.diet_plan?.meals ?? [] }]) {
+    for (const m of d?.meals ?? []) for (const i of m?.items ?? []) if (i?.food) originals.set(foodKey(i.food), i)
+  }
+  return meals.map((m: any) => ({
+    ...m,
+    items: (m?.items ?? []).map((i: any) => {
+      const original = originals.get(foodKey(i?.food))
+      return original ? { ...original, ...i } : i
+    }),
+  }))
 }
 
 /**
@@ -109,15 +153,90 @@ function mergeEdit(current: any, edited: any) {
         return rest
       }),
     }))
-  const diet_plan = editedDays
-    ? { ...dietRest, days: editedDays.map((d: any) => ({ ...d, meals: checkIds(d?.meals ?? []) })) }
-    : editedMeals
-      ? { ...dietRest, meals: checkIds(editedMeals) }
-      : base.diet_plan
+  // Meal by meal: a meal the LLM returned replaces the meal of the same name,
+  // a new name is added, and every meal it left out stays as it was. Until
+  // 2026-12-09 a returned day replaced the whole day, so "add ragi mudde"
+  // (the LLM sent back breakfast only) deleted every lunch and dinner.
+  const mergeMeals = (original: any[], edits: any[]) => {
+    const fixed = checkIds(restoreItemDetails(base, edits))
+    const byName = new Map(fixed.map((m: any) => [foodKey(m?.name), m]))
+    const out = (original ?? []).map((m: any) => byName.get(foodKey(m?.name)) ?? m)
+    for (const m of fixed) if (!(original ?? []).some((o: any) => foodKey(o?.name) === foodKey(m?.name))) out.push(m)
+    return out
+  }
+  const baseDays: any[] = Array.isArray(base.diet_plan?.days) ? base.diet_plan.days : []
+  const diet_plan = editedDays && baseDays.length > 0
+    ? {
+        ...dietRest,
+        days: baseDays.map((d: any, idx: number) => {
+          const edit = editedDays.find((e: any) => foodKey(e?.day) === foodKey(d?.day)) ?? (editedDays.length === baseDays.length ? editedDays[idx] : null)
+          return edit ? { ...d, meals: mergeMeals(d?.meals ?? [], edit?.meals ?? []) } : d
+        }),
+      }
+    : editedDays
+      ? { ...dietRest, days: editedDays.map((d: any) => ({ ...d, meals: checkIds(restoreItemDetails(base, d?.meals ?? [])) })) }
+      : editedMeals
+        ? { ...dietRest, meals: mergeMeals(base.diet_plan?.meals ?? [], editedMeals) }
+        : base.diet_plan
+  // Exercises keep any extra fields they had, matched by name within the day.
+  const editedWorkout = Array.isArray(edited?.workout_plan) && edited.workout_plan.length > 0 ? edited.workout_plan : null
+  const workout_plan = editedWorkout
+    ? editedWorkout.map((d: any, idx: number) => {
+        const old = (base.workout_plan ?? [])[idx]
+        const byName = new Map<string, any>((old?.exercises ?? []).map((e: any) => [foodKey(e?.name), e]))
+        return {
+          ...(old ?? {}),
+          ...d,
+          exercises: (d?.exercises ?? []).map((e: any) => ({ ...(byName.get(foodKey(e?.name)) ?? {}), ...e })),
+        }
+      })
+    : base.workout_plan
   return {
     ...base,
-    workout_plan: Array.isArray(edited?.workout_plan) && edited.workout_plan.length > 0 ? edited.workout_plan : base.workout_plan,
+    workout_plan,
     diet_plan,
+  }
+}
+
+/**
+ * Items the LLM added without numbers ("Ragi Mudde 0 kcal") get one estimate
+ * per dish from a small JSON call, scaled to the portion in the name. Items
+ * that already have calories are left alone. Never throws.
+ */
+async function fillMissingNutrition(groq: Groq, plan: any) {
+  const days: any[] = Array.isArray(plan?.diet_plan?.days) ? plan.diet_plan.days : [{ meals: plan?.diet_plan?.meals ?? [] }]
+  const missing = new Map<string, any[]>()
+  for (const d of days) for (const m of d?.meals ?? []) for (const i of m?.items ?? []) {
+    if (i?.food && !(Number(i?.calories) > 0)) missing.set(foodKey(i.food), [...(missing.get(foodKey(i.food)) ?? []), i])
+  }
+  if (missing.size === 0) return
+  try {
+    const foods = Array.from(missing.values()).map((items) => String(items[0].food)).slice(0, 12)
+    const raw = await groqJson(groq, {
+      maxTokens: 800,
+      temperature: 0.2,
+      messages: [
+        {
+          role: "user",
+          content:
+            "Estimate nutrition for each food for the portion in its name (a typical single Indian serving if none is given). " +
+            'Return JSON {"items": [{"food": "<exact name as given>", "calories": n, "protein": n, "carbs": n, "fat": n}]}, grams for macros.\n' +
+            foods.map((f) => `- ${f}`).join("\n"),
+        },
+      ],
+    })
+    const estimates: any[] = extractJson(raw)?.items ?? []
+    for (const e of estimates) {
+      for (const item of missing.get(foodKey(e?.food)) ?? []) {
+        for (const k of ["calories", "protein", "carbs", "fat"]) {
+          const v = Math.round(Number(e?.[k]))
+          if (Number.isFinite(v) && v >= 0) item[k] = v
+        }
+        item.notes = "AI estimate"
+      }
+    }
+  } catch (err: any) {
+    console.warn(`[chat] nutrition estimate failed: ${String(err?.message ?? err).slice(0, 200)}`)
   }
 }
 
@@ -232,8 +351,11 @@ export async function POST(req: Request) {
 You are a professional AI fitness coach.
 You must modify the existing plan based on the user's request.
 Return STRICT JSON ONLY, no markdown, no explanation, no extra text.
-Change only what the user asked for; copy everything else unchanged.
-If the current plan's diet_plan has "days" (a different menu for each weekday), return diet_plan.days with all 7 days and apply the change to every day it concerns; otherwise return diet_plan.meals.
+Change only what the user asked for.
+Return ONLY the top-level keys you change: "workout_plan" for workout edits, "diet_plan" for meal edits, both only if both change. Omitted keys stay as they are.
+When you return workout_plan, return every day, unchanged days copied as they are.
+When you return diet_plan and the current plan has "days" (a different menu for each weekday), return diet_plan.days with all 7 days and apply the change to every day it concerns; otherwise return diet_plan.meals. You may return only the meals you change in each day; meals you leave out stay as they are. Keep each dish's exact name unless you replace the dish.
+Every food item you add or change must have realistic numbers for its portion: calories, protein, carbs and fat (grams), never 0. Put the portion in the name, e.g. "Ragi Mudde (2 balls)". Prefer foods easily available in India.
 Keep every workout day's exercise count unless the user asks to add or remove exercises.
 Use exactly this structure:
 {
@@ -273,13 +395,28 @@ Use exactly this structure:
       },
     ]
 
-    const completion = await groq.chat.completions.create({
-      model: GROQ_MODEL,
-      messages: messages as any,
-      temperature: 0.5,
-      max_tokens: 12000,
-      response_format: { type: "json_object" },
-    })
+    let completion
+    try {
+      completion = await groq.chat.completions.create({
+        model: GROQ_MODEL,
+        messages: messages as any,
+        temperature: 0.5,
+        max_tokens: 6000,
+        response_format: { type: "json_object" },
+        ...reasoningOptions(GROQ_MODEL),
+      })
+    } catch (err: any) {
+      // Groq's free tier allows 8,000 tokens a minute; say so plainly instead
+      // of showing the raw provider error.
+      if (err?.status === 413 || err?.status === 429) {
+        console.warn(`[chat] Groq limit: ${String(err?.message ?? err).slice(0, 200)}`)
+        return NextResponse.json(
+          { error: "The AI is busy right now (free-tier limit). Wait about a minute and try again." },
+          { status: 429 }
+        )
+      }
+      throw err
+    }
 
     const raw = completion.choices[0]?.message?.content?.trim()
 
@@ -292,7 +429,9 @@ Use exactly this structure:
       .select("weight, injuries")
       .eq("id", authUser.id)
       .maybeSingle()
-    const plan = enforcePlanRules(mergeEdit(currentPlan, extractJson(raw)), profile)
+    const merged = mergeEdit(currentPlan, extractJson(raw))
+    await fillMissingNutrition(groq, merged)
+    const plan = enforcePlanRules(merged, profile)
 
     // Note: plan persistence to workout_plans is handled by the client (dashboard)
     // to avoid double writes. We only persist the chat messages here.

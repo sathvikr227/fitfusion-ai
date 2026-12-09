@@ -16,6 +16,9 @@ export function dayFocus(day: Day): string {
   if (/leg|lower|glute|quad|hamstring/.test(type)) return "legs"
   if (/push|chest|tricep/.test(type)) return "push"
   if (/pull|back|bicep/.test(type)) return "pull"
+  // "Upper" and "Upper Body" are the same session (they once ran back to back).
+  if (/upper/.test(type)) return "upper"
+  if (/full/.test(type)) return "full"
   return type.trim()
 }
 

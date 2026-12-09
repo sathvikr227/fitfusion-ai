@@ -12,11 +12,14 @@ import { buildUserHistory } from "../../../lib/ml-service/history"
 import {
   applyInjuryAdjustments,
   applyIntensityDelta,
+  exerciseTargetsGroup,
   limitProgression,
   painGroupsFromText,
   type PlanDay,
 } from "../../../lib/ml-service/injury-rules"
+import { isBodyweightStyle, mergeReplanWeek, topUpWeek } from "../../../lib/workout-volume"
 import { injuryListFromProfile } from "../../../lib/ml-service/profile"
+import { INTENSITY_DELTA, applyFatigue, fatigueSignals } from "../../../lib/ml-service/rl-rules"
 import { GROQ_MODEL } from "../../../lib/groq-model"
 
 export const runtime = "nodejs"
@@ -211,10 +214,22 @@ export async function POST(req: NextRequest) {
       console.warn(`[adaptive-replan] RL agent fallback: ${rlResult.reason}`)
     }
 
+    // What the agent (or its rule fallback) chose, before the check-in rules.
+    const modelAction = decision.action
+
     // Never add volume in the week the user reports pain.
     const heldForPain = notePainGroups.length > 0 && decision.action === "INCREASE"
     if (heldForPain) {
       decision = { ...decision, action: "MAINTAIN", intensity_delta: 0 }
+    }
+
+    // How the week felt is not in the agent's state: a 2/5 week with "still
+    // felt fatigued" got MAINTAIN at 95% completion. Two fatigue signals
+    // reduce, one blocks an increase (rl-rules.ts).
+    const fatigue = fatigueSignals({ weekRating, energyLevel, notes: userNotes })
+    const fatigueResult = applyFatigue(decision.action, fatigue)
+    if (fatigueResult.overridden) {
+      decision = { ...decision, action: fatigueResult.action, intensity_delta: INTENSITY_DELTA[fatigueResult.action] }
     }
 
     // ── Turn the action into a prompt directive ───────────────────────────────
@@ -277,7 +292,9 @@ TASK: Modify this workout plan for next week based on the directive above.
 - Keep each exercise's sets and reps as they are; the app applies the volume change itself
 - If reducing: swap high-impact exercises for lower-impact alternatives
 - If increasing: you may swap in more challenging variations of the same movement
-- Keep the same overall structure (same number of days, same day names)
+- Keep the same overall structure (same number of days, same day names, same day types, same number of exercises per day)
+- Every exercise within a day must be a DIFFERENT movement; never list the same exercise twice on a day
+- A swap must train the same muscles as the exercise it replaces (a Pull day stays a Pull day)
 - Return ONLY a single valid JSON object of the form {"workout_plan": [...]}, each day in the same format as above
 - Do NOT include any explanation, markdown, or text outside the JSON`
 
@@ -331,12 +348,14 @@ TASK: Modify this workout plan for next week based on the directive above.
 
     // ── Deterministic post-processing ─────────────────────────────────────────
     // The LLM is asked to honour the directives; these steps guarantee it.
-    let workoutPlan: PlanDay[] = llmWorkoutPlan ?? previousWorkoutPlan.map((d) => ({ ...d }))
-
-    workoutPlan = applyIntensityDelta(workoutPlan, decision.intensity_delta)
-    // Backstop for the LLM ignoring "keep sets and reps": at most +1 set and
-    // +2 reps per exercise, and +10% sets across the week.
-    workoutPlan = limitProgression(previousWorkoutPlan, workoutPlan)
+    // Its rewrite is merged slot by slot into last week's plan: day names,
+    // types and exercise counts stay, a swap that repeats a movement on the
+    // same day is rejected, and gaps are filled from the library.
+    const bodyweight = isBodyweightStyle(profile?.training_style)
+    const merged = mergeReplanWeek(previousWorkoutPlan, llmWorkoutPlan, { bodyweight })
+    let workoutPlan: PlanDay[] = merged.plan
+    // Exercises per day before any injury removal, so removed ones are replaced.
+    const dayCounts = workoutPlan.map((d) => (d.exercises ?? []).length)
 
     const adjustment = applyInjuryAdjustments(workoutPlan, flaggedGroups)
     workoutPlan = adjustment.workoutPlan
@@ -346,6 +365,20 @@ TASK: Modify this workout plan for next week based on the directive above.
     const painOnlyGroups = reportedPainGroups.filter((g) => !flaggedGroups.includes(g))
     const painAdjustment = applyInjuryAdjustments(workoutPlan, painOnlyGroups, { addRestDay: false })
     workoutPlan = painAdjustment.workoutPlan
+
+    // Refill stripped slots with movements that do not load an injured area.
+    const avoidGroups = Array.from(new Set([...flaggedGroups, ...reportedPainGroups]))
+    workoutPlan = topUpWeek(workoutPlan, dayCounts, {
+      bodyweight,
+      isBlocked: (name) => avoidGroups.some((g) => exerciseTargetsGroup(name, g)),
+    })
+
+    // Backstop for the LLM ignoring "keep sets and reps": at most +1 set and
+    // +2 reps per exercise, and +10% sets across the week. It runs before the
+    // RL change, so it never trims the agent's own +15%.
+    workoutPlan = limitProgression(previousWorkoutPlan, workoutPlan)
+    // The RL action: -15% / 0 / +15% of the week's sets.
+    workoutPlan = applyIntensityDelta(workoutPlan, decision.intensity_delta)
 
     const mlMeta = {
       version: 1,
@@ -378,6 +411,7 @@ TASK: Modify this workout plan for next week based on the directive above.
         : null,
       rl: {
         action: decision.action,
+        model_action: modelAction,
         intensity_delta: decision.intensity_delta,
         confidence: decision.confidence,
         state: decision.state,
@@ -385,6 +419,12 @@ TASK: Modify this workout plan for next week based on the directive above.
         previous_action: history.rlHistory.previous_action,
         model_version: decision.model_version,
         from_fallback: rlResult.fromFallback,
+      },
+      fatigue: {
+        week_rating: weekRating,
+        energy_level: energyLevel,
+        signals: fatigue,
+        overridden: fatigueResult.overridden,
       },
       reported_pain: {
         from_notes: notePainGroups,
@@ -398,6 +438,8 @@ TASK: Modify this workout plan for next week based on the directive above.
       llm: {
         used: llmWorkoutPlan != null,
         error: llmError,
+        swaps_applied: merged.swaps,
+        swaps_rejected: merged.rejected,
       },
     }
 
@@ -441,12 +483,18 @@ TASK: Modify this workout plan for next week based on the directive above.
 
     // ── Response ──────────────────────────────────────────────────────────────
     let message: string
-    if (decision.action === "REDUCE") {
+    if (decision.action === "REDUCE" && fatigueResult.overridden) {
+      message =
+        "You told us you felt fatigued, so next week's volume is reduced by about 15% even though you completed " +
+        `${actualCompletionRate}% of your workouts. Recovery is part of progress.`
+    } else if (decision.action === "REDUCE") {
       message =
         "Your plan has been adjusted to a more manageable intensity for next week. Keep going — consistency beats intensity!"
     } else if (decision.action === "INCREASE") {
       message =
         "Awesome work this week! Your plan has been leveled up for next week to keep challenging you."
+    } else if (fatigueResult.overridden) {
+      message = "You reported fatigue, so next week will not add load. Recovery is part of progress."
     } else if (heldForPain) {
       message =
         `Your volume is held steady this week because you mentioned ${notePainGroups.join(" and ")} pain. ` +
@@ -469,6 +517,8 @@ TASK: Modify this workout plan for next week based on the directive above.
       adjustmentDirection,
       ml: {
         action: decision.action,
+        modelAction,
+        fatigue: { signals: fatigue, overridden: fatigueResult.overridden },
         intensityDelta: decision.intensity_delta,
         confidence: decision.confidence,
         trajectory: trajectory?.label ?? null,

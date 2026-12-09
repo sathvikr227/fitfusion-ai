@@ -911,7 +911,7 @@ export default function DietTab() {
       }
 
       await loadTodayDiet(userId, selectedDate)
-      setMessage("Diet saved successfully ✅")
+      setMessage("Diet saved successfully ")
       resetComposer()
     } catch (e: any) {
       setError(e?.message ?? "Failed to save diet.")

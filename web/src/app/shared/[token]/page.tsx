@@ -36,7 +36,6 @@ export default async function SharedProfilePage({
     return (
       <div className="min-h-screen bg-gradient-to-br from-slate-950 via-purple-950 to-slate-950 flex items-center justify-center px-4">
         <div className="text-center space-y-4">
-          <div className="text-6xl">🔍</div>
           <h1 className="text-2xl font-bold text-white">Profile not found</h1>
           <p className="text-slate-400">
             This share link is invalid or has expired.
@@ -58,7 +57,6 @@ export default async function SharedProfilePage({
         {/* App header */}
         <div className="text-center space-y-2">
           <div className="inline-flex items-center gap-2 rounded-2xl bg-white/10 backdrop-blur px-4 py-2">
-            <span className="text-2xl">💪</span>
             <span className="text-lg font-bold text-white tracking-tight">FitFusion AI</span>
           </div>
           <p className="text-slate-400 text-sm">Accountability Partner</p>
@@ -86,8 +84,7 @@ export default async function SharedProfilePage({
           {/* Streak badge */}
           <div className="flex justify-center">
             <div className="flex items-center gap-2 rounded-2xl bg-gradient-to-r from-orange-500/20 to-amber-500/20 border border-orange-500/30 px-5 py-3">
-              <span className="text-2xl">🔥</span>
-              <div>
+                <div>
                 <p className="text-2xl font-bold text-white leading-none">
                   {data.streak}-day streak
                 </p>
@@ -99,13 +96,11 @@ export default async function SharedProfilePage({
           {/* Stats grid */}
           <div className="grid grid-cols-2 gap-3">
             <StatTile
-              icon="🏋️"
               value={data.workouts_this_month.toString()}
               label="Workouts this month"
               accent="purple"
             />
             <StatTile
-              icon="🥗"
               value={
                 data.avg_daily_calories > 0
                   ? `${data.avg_daily_calories.toLocaleString()} kcal`
@@ -143,12 +138,10 @@ export default async function SharedProfilePage({
 }
 
 function StatTile({
-  icon,
   value,
   label,
   accent,
 }: {
-  icon: string
   value: string
   label: string
   accent: "purple" | "cyan"
@@ -160,7 +153,6 @@ function StatTile({
 
   return (
     <div className={`rounded-2xl border p-4 ${accentClass} text-center space-y-1`}>
-      <div className="text-2xl">{icon}</div>
       <p className="text-xl font-bold text-white leading-tight">{value}</p>
       <p className="text-xs text-slate-400">{label}</p>
     </div>

@@ -154,25 +154,66 @@ export function applyInjuryAdjustments(
  * the deterministic backstop that guarantees the delta is actually applied to
  * sets and projected burn even when the model's edit is timid.
  */
+/**
+ * Applies the RL action's intensity change (-0.15 / 0 / +0.15) to the week's
+ * total sets. Sets are whole numbers, so the change is spread across the week:
+ * REDUCE takes one set at a time from accessories (the last exercises of each
+ * day) and never goes below 2 sets (1 for an exercise that had 1); INCREASE
+ * adds one set at a time to the main lifts (the first exercises), at most 6.
+ *
+ * Until 2026-12-09 each exercise was scaled and rounded on its own: 3 sets x
+ * 0.85 = 2.55 rounds back to 3, so REDUCE cut a week from 152 to 144 sets
+ * (-5%) and a second REDUCE changed nothing.
+ */
 export function applyIntensityDelta(workoutPlan: PlanDay[], delta: number): PlanDay[] {
   if (!delta || !Array.isArray(workoutPlan)) return workoutPlan
 
-  return workoutPlan.map((day) => {
-    if (isRestDay(day)) return day
-
-    const exercises = (day.exercises ?? []).map((exercise) => {
-      const sets = Number(exercise?.sets)
-      if (!Number.isFinite(sets) || sets <= 0) return exercise
-      const scaled = Math.round(sets * (1 + delta))
-      return { ...exercise, sets: Math.max(1, Math.min(8, scaled)) }
+  const plan = workoutPlan.map((day) => (isRestDay(day) ? day : { ...day, exercises: (day.exercises ?? []).map((e) => ({ ...e })) }))
+  // Every exercise with a numeric set count: [day, index, sets, floor].
+  const slots: Array<{ d: number; i: number; position: number; floor: number }> = []
+  let total = 0
+  plan.forEach((day, d) => {
+    if (isRestDay(day)) return
+    ;(day.exercises ?? []).forEach((e, i) => {
+      const sets = Number(e?.sets)
+      if (!Number.isFinite(sets) || sets <= 0) return
+      total += sets
+      slots.push({ d, i, position: i, floor: sets < 2 ? sets : 2 })
     })
-
-    const burn = Number(day.estimated_calories_burned) || 0
-    return {
-      ...day,
-      exercises,
-      estimated_calories_burned: burn > 0 ? Math.round(burn * (1 + delta)) : burn,
+  })
+  const target = Math.round(total * (1 + delta))
+  let change = target - total
+  const setsOf = (s: { d: number; i: number }) => Number(plan[s.d].exercises![s.i].sets)
+  const setSets = (s: { d: number; i: number }, v: number) => {
+    plan[s.d].exercises![s.i] = { ...plan[s.d].exercises![s.i], sets: v }
+  }
+  // Accessories first when reducing, main lifts first when increasing; within
+  // that, the larger (reduce) or smaller (increase) set counts go first.
+  const order = [...slots].sort((a, b) =>
+    change < 0 ? b.position - a.position || a.d - b.d : a.position - b.position || a.d - b.d
+  )
+  for (let pass = 0; change !== 0 && pass < 8; pass++) {
+    let moved = false
+    for (const s of order) {
+      if (change === 0) break
+      const sets = setsOf(s)
+      if (change < 0 && sets > s.floor) {
+        setSets(s, sets - 1)
+        change++
+        moved = true
+      } else if (change > 0 && sets < 6) {
+        setSets(s, sets + 1)
+        change--
+        moved = true
+      }
     }
+    if (!moved) break
+  }
+
+  return plan.map((day) => {
+    if (isRestDay(day)) return day
+    const burn = Number(day.estimated_calories_burned) || 0
+    return { ...day, estimated_calories_burned: burn > 0 ? Math.round(burn * (1 + delta)) : burn }
   })
 }
 

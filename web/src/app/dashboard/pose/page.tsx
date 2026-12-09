@@ -728,7 +728,7 @@ export default function PosePage() {
               </div>
               <input ref={fileInputRef} type="file" accept="video/*" className="hidden" onChange={handleFileChange} />
               {videoFileName && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 truncate px-1">📁 {videoFileName}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 truncate px-1">{videoFileName}</p>
               )}
               {isRunning && (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-4 space-y-3">
